@@ -1372,6 +1372,7 @@ version = "0.1.0"
 dependencies = [
  "critical-section",
  "defmt 1.2.0",
+ "ds18b20",
  "embassy-executor",
  "embassy-sync 0.8.0",
  "embassy-time",
@@ -1383,7 +1384,9 @@ dependencies = [
  "esp-hal",
  "esp-println",
  "esp-rtos",
+ "heapless 0.9.3",
  "lora-phy",
+ "onewire",
  "policy",
  "proto",
  "static_cell",

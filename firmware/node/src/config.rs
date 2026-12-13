@@ -1,7 +1,11 @@
 //! Values from nodes.toml and boards.toml, passed in by the xtask at build time.
 
 #[cfg(feature = "source-battery")]
-use proto::{Battery, Section};
+use proto::Battery;
+#[cfg(feature = "source-ds18b20")]
+use proto::Ds18b20;
+#[cfg(any(feature = "source-battery", feature = "source-ds18b20"))]
+use proto::Section;
 
 const fn parse_u8(s: &str) -> u8 {
     match u8::from_str_radix(s, 10) {
@@ -67,6 +71,38 @@ const fn parse_list<const N: usize>(s: &str) -> [Option<u32>; N] {
     list
 }
 
+/// How many entries a comma-separated list like `3,4` has.
+#[cfg(feature = "onewire")]
+const fn count_entries(s: &str) -> usize {
+    let bytes = s.as_bytes();
+    let mut n = 1;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b',' {
+            n += 1;
+        }
+        i += 1;
+    }
+    n
+}
+
+/// Reads a list of GPIO numbers like `3,4`. Fails the build unless it has
+/// exactly `N` entries.
+#[cfg(feature = "onewire")]
+const fn parse_pins<const N: usize>(s: &str) -> [u8; N] {
+    let list = parse_list::<N>(s);
+    let mut pins = [0; N];
+    let mut i = 0;
+    while i < N {
+        pins[i] = match list[i] {
+            Some(gpio) if gpio <= u8::MAX as u32 => gpio as u8,
+            _ => panic!("expected a GPIO number"),
+        };
+        i += 1;
+    }
+    pins
+}
+
 pub const NODE_ID: u8 = parse_u8(env!("AIO_NODE_ID"));
 pub const HEARTBEAT_S: u32 = parse_u32(env!("AIO_HEARTBEAT"));
 pub const MIN_INTERVAL_S: u32 = parse_u32(env!("AIO_MIN_INTERVAL"));
@@ -99,8 +135,24 @@ pub const BATTERY_DIVIDER_PERMILLE: u32 = parse_u32(env!("AIO_BATTERY_DIVIDER_PE
 /// triggers a packet. The defaults from `crates/proto`, with the overrides
 /// from nodes.toml.
 #[cfg(feature = "source-battery")]
-pub const BATTERY_THRESHOLDS: [Option<u32>; Battery::FIELDS.len()] =
+pub const BATTERY_THRESHOLDS: [Option<u32>; Battery::THRESHOLDS] =
     parse_list(env!("AIO_THRESHOLDS_BATTERY"));
+
+/// How many 1-Wire buses the board has.
+#[cfg(feature = "onewire")]
+pub const ONEWIRE_BUSES: usize = count_entries(env!("AIO_PIN_ONEWIRE"));
+/// The GPIO of each 1-Wire bus, in boards.toml order.
+#[cfg(feature = "onewire")]
+pub const ONEWIRE_PINS: [u8; ONEWIRE_BUSES] = parse_pins(env!("AIO_PIN_ONEWIRE"));
+
+/// The most DS18B20s the boot search keeps per bus.
+#[cfg(feature = "source-ds18b20")]
+pub const DS18B20_MAX_PER_BUS: usize = parse_u8(env!("AIO_DS18B20_MAX_PER_BUS")) as usize;
+/// One threshold per field of the `Ds18b20` group (just `temp`), like
+/// `BATTERY_THRESHOLDS`.
+#[cfg(feature = "source-ds18b20")]
+pub const DS18B20_THRESHOLDS: [Option<u32>; <Ds18b20>::THRESHOLDS] =
+    parse_list(env!("AIO_THRESHOLDS_DS18B20"));
 
 /// SX126x only: the voltage in mV that the radio feeds its TCXO.
 /// `None` when the board has no TCXO.

@@ -14,6 +14,11 @@ use crate::{config, radio, sources};
 
 #[cfg(feature = "source-battery")]
 mod battery;
+#[cfg(feature = "onewire")]
+mod onewire_bus;
+
+#[cfg(feature = "onewire")]
+pub use onewire_bus::OneWireBus;
 
 /// Both radio families handle 8 MHz.
 const LORA_SPI_CLOCK: Rate = Rate::from_mhz(8);
@@ -72,12 +77,16 @@ pub fn init(peripherals: Peripherals) -> Board {
 
     #[cfg(feature = "source-battery")]
     info!("battery pin: adc {}", config::BATTERY_ADC);
+    #[cfg(feature = "onewire")]
+    info!("1-Wire pins: {}", config::ONEWIRE_PINS);
 
     Board {
         radio: radio::Hardware { spi, pins },
         sources: sources::Hardware {
             #[cfg(feature = "source-battery")]
             battery: battery::init(peripherals.ADC1),
+            #[cfg(feature = "onewire")]
+            onewire: config::ONEWIRE_PINS.map(OneWireBus::new),
         },
     }
 }

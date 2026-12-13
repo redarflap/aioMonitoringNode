@@ -44,8 +44,9 @@ pub async fn task(hardware: radio::Hardware) {
         }
     };
 
-    // The first packet goes out right after the first sample. A signal from
-    // before the radio was ready isn't lost: `wait` returns right away then.
+    // The first packet goes out right after the first sample of every
+    // source. A signal from before the radio was ready isn't lost: `wait`
+    // returns right away then.
     NEW_DATA.wait().await;
 
     // What the last packet carried; `None` until one went out. A failed send
@@ -55,7 +56,11 @@ pub async fn task(hardware: radio::Hardware) {
     // from here.
     let mut last_send: Option<Instant> = None;
     loop {
-        let snapshot = Snapshot::latest();
+        let Some(snapshot) = Snapshot::latest() else {
+            // A source hasn't sampled yet.
+            NEW_DATA.wait().await;
+            continue;
+        };
         let since_last_send_s =
             last_send.map(|at| u32::try_from(at.elapsed().as_secs()).unwrap_or(u32::MAX));
         // Nothing sent yet counts as a change, so a failed first packet is
@@ -93,15 +98,20 @@ pub async fn task(hardware: radio::Hardware) {
 struct Snapshot {
     #[cfg(feature = "source-battery")]
     battery: proto::Battery,
+    #[cfg(feature = "source-ds18b20")]
+    ds18b20: crate::sources::ds18b20::Section,
 }
 
 impl Snapshot {
-    /// Reads each source's `LATEST` cell.
-    fn latest() -> Self {
-        Self {
+    /// Reads each source's `LATEST` cell. `None` while a source hasn't
+    /// sampled yet. (The battery task samples right at start-up.)
+    fn latest() -> Option<Self> {
+        Some(Self {
             #[cfg(feature = "source-battery")]
             battery: crate::sources::battery::LATEST.lock(core::cell::Cell::get),
-        }
+            #[cfg(feature = "source-ds18b20")]
+            ds18b20: crate::sources::ds18b20::LATEST.lock(|latest| latest.borrow().clone())?,
+        })
     }
 
     /// Whether any field changed since `last` by more than its threshold.
@@ -117,10 +127,18 @@ impl Snapshot {
         {
             return true;
         }
+        #[cfg(feature = "source-ds18b20")]
+        if self
+            .ds18b20
+            .changed(&last.ds18b20, &config::DS18B20_THRESHOLDS)
+        {
+            return true;
+        }
         false
     }
 
-    /// The node ID, then one section per source the node runs.
+    /// The node ID, then one section per source the node runs. A section
+    /// with a repeated group runs to the end of the packet, so it goes last.
     #[allow(
         unused_mut,
         reason = "a node whose sources have no section yet pushes nothing"
@@ -129,6 +147,8 @@ impl Snapshot {
         let mut packet = Packet::new(config::NODE_ID);
         #[cfg(feature = "source-battery")]
         push(&mut packet, &self.battery);
+        #[cfg(feature = "source-ds18b20")]
+        push(&mut packet, &self.ds18b20);
         packet
     }
 }

@@ -29,6 +29,7 @@ power = "always-on"
 heartbeat = 60      # s, short for testing
 min_interval = 10   # s
 sources.battery = {}
+sources.ds18b20 = { max_per_bus = 3 }
 
 [nodes.dev-s3]
 board = "t3s3"

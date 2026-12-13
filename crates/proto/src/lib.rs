@@ -92,6 +92,14 @@ pub trait Section {
     /// The repeated group after `FIELDS`, if the section has one.
     const GROUP: Option<Group> = None;
 
+    /// How many thresholds `changed` takes: one per field of `FIELDS`, then
+    /// one per field of `GROUP`.
+    const THRESHOLDS: usize = Self::FIELDS.len()
+        + match Self::GROUP {
+            Some(group) => group.fields.len(),
+            None => 0,
+        };
+
     /// Appends the section body to `out`. Fails if it doesn't fit.
     fn encode(&self, out: &mut Bytes) -> Result<(), CapacityError>;
 
@@ -167,6 +175,14 @@ mod tests {
         assert_eq!(Type::I16.size(), size_of::<i16>());
         assert_eq!(Type::U32.size(), size_of::<u32>());
         assert_eq!(Type::I32.size(), size_of::<i32>());
+    }
+
+    #[test]
+    fn threshold_counts() {
+        assert_eq!(Fill::<0xF0>::THRESHOLDS, 0);
+        assert_eq!(Battery::THRESHOLDS, 1);
+        // No fixed fields, one group field.
+        assert_eq!(<Ds18b20>::THRESHOLDS, 1);
     }
 
     #[test]

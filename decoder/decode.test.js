@@ -107,13 +107,14 @@ function stateOf(output) {
 
 test("the message from dev-c6, with the real schemas.json", () => {
     const { send, warnings } = decoder(SCHEMAS);
+    // Battery, then one DS18B20: sensor 3fa2 at 21.5 °C.
     const msg = {
         topic: "omg/openmqttgateway/LORAtoMQTT",
-        payload: { rssi: -94, snr: 11.25, pferror: 9739, packetSize: 3, hex: "640440" },
+        payload: { rssi: -94, snr: 11.25, pferror: 9739, packetSize: 8, hex: "64044001a23f5801" },
     };
     assert.deepEqual(stateOf(send(msg)), {
         topic: "aio/100/state",
-        payload: { battery: { voltage: 1.28 }, rssi: -94, snr: 11.25 },
+        payload: { battery: { voltage: 1.28 }, ds18b20: { "3fa2": 21.5 }, rssi: -94, snr: 11.25 },
         retain: false,
     });
     assert.deepEqual(warnings, []);
@@ -121,11 +122,10 @@ test("the message from dev-c6, with the real schemas.json", () => {
 
 test("battery 0xb9 is 3.7 V", () => {
     const { send } = decoder(SCHEMAS);
-    assert.deepEqual(stateOf(send(packet("6404b9"))).payload, {
-        battery: { voltage: 3.7 },
-        rssi: -71,
-        snr: 9.5,
-    });
+    const state = stateOf(send(packet("6404b9"))).payload;
+    assert.deepEqual(state.battery, { voltage: 3.7 });
+    assert.equal(state.rssi, -71);
+    assert.equal(state.snr, 9.5);
 });
 
 test("battery 0xff is null", () => {

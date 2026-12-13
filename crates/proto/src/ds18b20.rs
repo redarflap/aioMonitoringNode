@@ -19,22 +19,30 @@ pub enum InsertError {
     /// A reading with this `sensor_id` is already in. It stays, the new one
     /// is dropped.
     Duplicate,
-    /// No room left: more readings than can fit into a packet.
+    /// No room left: more readings than the section has room for.
     Full,
 }
+
+/// The most readings a packet can carry: node ID and kind take 2 of its 255
+/// bytes, each reading 4.
+const FULL_PACKET: usize = (MAX_PACKET_LEN - 2) / 4;
 
 /// The temperatures of every sensor that gave a valid reading, sorted by
 /// `sensor_id`, each `sensor_id` once. Sensors without a valid reading are
 /// left out.
+///
+/// It has room for `N` readings: by default as many as a packet can carry.
+/// A node with fewer sensors picks a smaller `N`, so that each copy is small.
+/// Plain `Ds18b20` is the default; write `<Ds18b20>::KIND` for its constants.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Ds18b20 {
-    readings: Vec<Reading, { Ds18b20::CAPACITY }>,
+pub struct Ds18b20<const N: usize = FULL_PACKET> {
+    readings: Vec<Reading, N>,
 }
 
-impl Ds18b20 {
-    /// The most readings a packet can carry: node ID and kind take 2 of its
-    /// 255 bytes, each reading 4.
-    pub const CAPACITY: usize = (MAX_PACKET_LEN - 2) / 4;
+impl<const N: usize> Ds18b20<N> {
+    /// How many readings it has room for. `<Ds18b20>::CAPACITY` is the most a
+    /// packet can carry.
+    pub const CAPACITY: usize = N;
 
     /// No readings yet.
     pub const fn new() -> Self {
@@ -64,7 +72,7 @@ impl Ds18b20 {
     }
 }
 
-impl Section for Ds18b20 {
+impl<const N: usize> Section for Ds18b20<N> {
     const KIND: u8 = 1;
 
     /// Only the repeated group.
@@ -157,9 +165,9 @@ mod tests {
 
     #[test]
     fn schema() {
-        assert_eq!(Ds18b20::KIND, 1);
-        assert!(Ds18b20::FIELDS.is_empty());
-        let group = Ds18b20::GROUP.unwrap();
+        assert_eq!(<Ds18b20>::KIND, 1);
+        assert!(<Ds18b20>::FIELDS.is_empty());
+        let group = <Ds18b20>::GROUP.unwrap();
         assert_eq!(group.key, "sensor_id");
         assert_eq!(group.key_ty, Type::U16);
         assert_eq!(group.fields.len(), 1);
@@ -174,7 +182,7 @@ mod tests {
     #[test]
     fn body_matches_group() {
         // So the schema and the encoder can't drift apart.
-        let group = Ds18b20::GROUP.unwrap();
+        let group = <Ds18b20>::GROUP.unwrap();
         let entry: usize =
             group.key_ty.size() + group.fields.iter().map(|f| f.ty.size()).sum::<usize>();
         let section = ds(&[(1, 0), (2, 0), (3, 0)]);
@@ -203,8 +211,8 @@ mod tests {
 
     #[test]
     fn full_packet() {
-        let mut section = Ds18b20::new();
-        for id in 0..Ds18b20::CAPACITY as u16 {
+        let mut section: Ds18b20 = Ds18b20::new();
+        for id in 0..<Ds18b20>::CAPACITY as u16 {
             section.insert(id, 0).unwrap();
         }
         assert_eq!(section.insert(0xFFFF, 0), Err(InsertError::Full));
@@ -212,7 +220,23 @@ mod tests {
         // Exactly fills a packet on its own.
         let mut packet = Packet::new(100);
         packet.push(&section).unwrap();
-        assert_eq!(packet.as_bytes().len(), 2 + 4 * Ds18b20::CAPACITY);
+        assert_eq!(packet.as_bytes().len(), 2 + 4 * <Ds18b20>::CAPACITY);
+    }
+
+    #[test]
+    fn smaller_capacity() {
+        let mut small = Ds18b20::<2>::new();
+        small.insert(0x3FA2, 344).unwrap();
+        small.insert(0x0001, -162).unwrap();
+        assert_eq!(small.insert(0x0002, 0), Err(InsertError::Full));
+        // The same bytes and policy as the full-size section.
+        let full = ds(&[(0x3FA2, 344), (0x0001, -162)]);
+        let mut out = Bytes::new();
+        small.encode(&mut out).unwrap();
+        assert_eq!(out, body(&full));
+        assert!(!small.changed(&small.clone(), &DEFAULT));
+        assert_eq!(Ds18b20::<2>::CAPACITY, 2);
+        assert_eq!(<Ds18b20>::CAPACITY, 63);
     }
 
     #[test]
@@ -234,7 +258,8 @@ mod tests {
     fn same_readings_are_no_change() {
         let section = ds(&[(1, 344), (2, -162)]);
         assert!(!section.changed(&section.clone(), &DEFAULT));
-        assert!(!Ds18b20::new().changed(&Ds18b20::new(), &DEFAULT));
+        let empty: Ds18b20 = Ds18b20::new();
+        assert!(!empty.changed(&empty.clone(), &DEFAULT));
     }
 
     #[test]

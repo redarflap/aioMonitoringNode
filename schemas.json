@@ -37,6 +37,7 @@
       "name": "dev-c6",
       "heartbeat": 60,
       "sources": [
+        "ds18b20",
         "battery"
       ]
     },

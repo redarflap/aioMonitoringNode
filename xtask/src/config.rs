@@ -224,7 +224,7 @@ impl Source {
     /// ported yet.
     pub fn kind(&self) -> Option<u8> {
         match self {
-            Source::Ds18b20 => Some(proto::Ds18b20::KIND),
+            Source::Ds18b20 => Some(<proto::Ds18b20>::KIND),
             Source::Battery => Some(proto::Battery::KIND),
             Source::Eder | Source::Pyromat => None,
         }
@@ -234,7 +234,7 @@ impl Source {
     /// default thresholds.
     pub fn fields(&self) -> &'static [Field] {
         match self {
-            Source::Ds18b20 => proto::Ds18b20::FIELDS,
+            Source::Ds18b20 => <proto::Ds18b20>::FIELDS,
             Source::Battery => proto::Battery::FIELDS,
             // Not ported yet, so they have no section yet.
             Source::Eder | Source::Pyromat => &[],
@@ -244,7 +244,7 @@ impl Source {
     /// The repeated group after the fixed fields, if the section has one.
     pub fn group(&self) -> Option<Group> {
         match self {
-            Source::Ds18b20 => proto::Ds18b20::GROUP,
+            Source::Ds18b20 => <proto::Ds18b20>::GROUP,
             Source::Battery => proto::Battery::GROUP,
             Source::Eder | Source::Pyromat => None,
         }

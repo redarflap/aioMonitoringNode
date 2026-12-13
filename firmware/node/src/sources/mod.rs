@@ -5,7 +5,7 @@
 #[cfg(feature = "source-battery")]
 pub mod battery;
 #[cfg(feature = "source-ds18b20")]
-mod ds18b20;
+pub mod ds18b20;
 #[cfg(feature = "source-eder")]
 mod eder;
 #[cfg(feature = "source-pyromat")]
@@ -17,6 +17,9 @@ use embassy_executor::Spawner;
 pub struct Hardware {
     #[cfg(feature = "source-battery")]
     pub battery: &'static mut dyn battery::BatteryAdc,
+    /// The 1-Wire buses, in boards.toml order.
+    #[cfg(feature = "onewire")]
+    pub onewire: [crate::board::OneWireBus; crate::config::ONEWIRE_BUSES],
 }
 
 /// Spawns the task of each source the node runs.
@@ -29,7 +32,7 @@ pub fn spawn_all(spawner: Spawner, hardware: Hardware) {
     #[cfg(feature = "source-battery")]
     spawner.spawn(battery::task(hardware.battery).unwrap());
     #[cfg(feature = "source-ds18b20")]
-    spawner.spawn(ds18b20::task().unwrap());
+    spawner.spawn(ds18b20::task(hardware.onewire).unwrap());
     #[cfg(feature = "source-eder")]
     spawner.spawn(eder::task().unwrap());
     #[cfg(feature = "source-pyromat")]
