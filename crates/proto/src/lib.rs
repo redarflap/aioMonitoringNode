@@ -9,10 +9,12 @@ use heapless::{CapacityError, Vec};
 mod battery;
 mod ds18b20;
 mod eder;
+mod pyromat;
 
 pub use battery::Battery;
 pub use ds18b20::{Ds18b20, InsertError, Reading};
 pub use eder::Eder;
+pub use pyromat::Pyromat;
 
 /// The most bytes a LoRa packet can carry.
 pub const MAX_PACKET_LEN: usize = 255;
@@ -302,6 +304,7 @@ mod tests {
     fn sections_follow_the_field_rules() {
         assert_valid_fields(Battery::FIELDS);
         assert_valid_fields(Eder::FIELDS);
+        assert_valid_fields(Pyromat::FIELDS);
         assert_valid_fields(<Ds18b20>::FIELDS);
         let group = <Ds18b20>::GROUP.unwrap();
         assert_valid_fields(group.fields);
