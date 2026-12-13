@@ -9,6 +9,8 @@
 const MATCH_ROM: u8 = 0x55;
 /// Selects every device on the bus.
 const SKIP_ROM: u8 = 0xCC;
+/// Starts a ROM search pass.
+const SEARCH_ROM: u8 = 0xF0;
 
 /// A 1-Wire bus master at standard speed. The implementation owns the timing;
 /// everything above it works with these three calls.
@@ -142,6 +144,111 @@ pub fn match_rom(bus: &mut impl Bus, rom: &Rom) -> Result<(), NoPresence> {
     bus.write_byte(MATCH_ROM);
     bus.write_bytes(&rom.0);
     Ok(())
+}
+
+/// Lists the devices on the bus with Search-ROM (Maxim AN187), one per call
+/// of `next()`, so the caller can skip families it doesn't want and stop
+/// once it has enough. Each call costs one reset, the command byte and 64
+/// rounds of read, read, write: about 15 ms.
+///
+/// The devices come in a fixed order, sorted by their ROM bits as sent on
+/// the wire, the first bit first. The search ends after the last device, on
+/// a bus without devices, or after the first error; the ROMs found before an
+/// error are still good.
+pub fn search<B: Bus>(bus: &mut B) -> Search<'_, B> {
+    Search {
+        bus,
+        previous: 0,
+        last_zero: None,
+        done: false,
+    }
+}
+
+/// A ROM search in progress; see [`search`].
+///
+/// One pass walks the ROM code bit by bit. At each bit, every device still
+/// in the pass sends its bit, then the bit's complement, and the master
+/// writes the bit it picks; devices with the other bit drop out until the
+/// next reset. If the master reads 0 twice, devices differ at that bit: a
+/// fork. The search takes the 0 side first and comes back for the 1 side in
+/// a later pass.
+pub struct Search<'a, B> {
+    bus: &'a mut B,
+    /// The ROM code found last, as a number: bit `i` is the `i`-th bit sent.
+    previous: u64,
+    /// The last fork where the last pass took the 0 side; the next pass
+    /// takes the 1 side there. `None` before the first pass.
+    last_zero: Option<u32>,
+    done: bool,
+}
+
+/// Why a ROM search ended early.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(Debug))]
+pub enum SearchError {
+    /// No device sent a bit: one left the bus during the search, or noise
+    /// looked like a presence pulse.
+    NoAnswer,
+    /// The ROM code has a bad CRC or family code: a bit was misread, or the
+    /// bus is shorted to ground.
+    BadRom,
+}
+
+impl<B: Bus> Iterator for Search<'_, B> {
+    type Item = Result<Rom, SearchError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.done {
+            return None;
+        }
+        if !self.bus.reset() {
+            // No device on the bus.
+            self.done = true;
+            return None;
+        }
+        self.bus.write_byte(SEARCH_ROM);
+
+        let mut rom = 0;
+        let mut last_zero = None;
+        for i in 0..64 {
+            let bit = self.bus.read_bit();
+            let complement = self.bus.read_bit();
+            let picked = match (bit, complement) {
+                (true, true) => {
+                    self.done = true;
+                    return Some(Err(SearchError::NoAnswer));
+                }
+                // A fork. Up to the last pass's last 0 side, go the same
+                // way as that pass; there, take the 1 side; after it, take
+                // the 0 side of every fork.
+                (false, false) => {
+                    let picked = match self.last_zero {
+                        Some(last) if i < last => self.previous >> i & 1 == 1,
+                        Some(last) => i == last,
+                        None => false,
+                    };
+                    if !picked {
+                        last_zero = Some(i);
+                    }
+                    picked
+                }
+                // All devices still in have the same bit here.
+                _ => bit,
+            };
+            self.bus.write_bit(picked);
+            rom |= u64::from(picked) << i;
+        }
+
+        let Some(found) = Rom::new(rom.to_le_bytes()) else {
+            self.done = true;
+            return Some(Err(SearchError::BadRom));
+        };
+        self.previous = rom;
+        self.last_zero = last_zero;
+        // No 0 side taken in this pass: no 1 side left to come back for.
+        self.done = last_zero.is_none();
+        Some(Ok(found))
+    }
 }
 
 #[cfg(test)]
@@ -336,5 +443,198 @@ mod tests {
         assert_eq!(match_rom(&mut bus, &rom), Err(NoPresence));
         // Two resets, and no bits after either.
         assert_eq!(bus.written_bytes(), [vec![], vec![]]);
+    }
+
+    // ROM search
+
+    /// Devices that answer a ROM search bit by bit, like real ones. Checks
+    /// the master's side of the protocol as it goes.
+    struct Network {
+        roms: Vec<[u8; 8]>,
+        resets: usize,
+        /// The bits written since the last reset.
+        written: Vec<bool>,
+        /// How many bits were read since the last reset.
+        reads: usize,
+    }
+
+    impl Network {
+        fn new(roms: &[[u8; 8]]) -> Self {
+            Self {
+                roms: roms.to_vec(),
+                resets: 0,
+                written: Vec::new(),
+                reads: 0,
+            }
+        }
+    }
+
+    impl Bus for Network {
+        fn reset(&mut self) -> bool {
+            self.resets += 1;
+            self.written.clear();
+            self.reads = 0;
+            !self.roms.is_empty()
+        }
+
+        fn write_bit(&mut self, bit: bool) {
+            self.written.push(bit);
+        }
+
+        fn read_bit(&mut self) -> bool {
+            assert!(self.written.len() >= 8, "read before the command");
+            let (command_bits, picked) = self.written.split_at(8);
+            let command: u8 = (0..8).filter(|&i| command_bits[i]).map(|i| 1 << i).sum();
+            assert_eq!(command, SEARCH_ROM, "devices answer only a search");
+            // Bit i, then its complement, then the master writes the bit it
+            // picks.
+            let i = self.reads / 2;
+            let complement = self.reads % 2 == 1;
+            assert_eq!(picked.len(), i, "read out of turn");
+            self.reads += 1;
+
+            let bit = |rom: &[u8; 8], i: usize| u64::from_le_bytes(*rom) >> i & 1 == 1;
+            // Devices still in have every bit the master picked so far. Each
+            // sends its bit (or the complement); a 0 pulls the line low.
+            self.roms
+                .iter()
+                .filter(|rom| picked.iter().enumerate().all(|(j, &p)| bit(rom, j) == p))
+                .all(|rom| bit(rom, i) != complement)
+        }
+    }
+
+    /// A ROM code with a valid CRC.
+    fn rom(family: u8, serial: [u8; 6]) -> [u8; 8] {
+        let mut rom = [family, 0, 0, 0, 0, 0, 0, 0];
+        rom[1..7].copy_from_slice(&serial);
+        rom[7] = crc8(&rom[..7]);
+        rom
+    }
+
+    /// Runs a search to its end.
+    fn search_all(bus: &mut impl Bus) -> Vec<Result<[u8; 8], SearchError>> {
+        search(bus)
+            .map(|found| found.map(|rom| rom.bytes()))
+            .collect()
+    }
+
+    /// What a search should find: every ROM, sorted by its bits as sent,
+    /// the first bit first, 0 before 1.
+    fn in_search_order(roms: &[[u8; 8]]) -> Vec<Result<[u8; 8], SearchError>> {
+        let mut sorted = roms.to_vec();
+        sorted.sort_by_key(|rom| u64::from_le_bytes(*rom).reverse_bits());
+        sorted.into_iter().map(Ok).collect()
+    }
+
+    const SERIAL: [u8; 6] = [0x6B, 0x13, 0x9D, 0x07, 0x00, 0x00];
+
+    #[test]
+    fn search_on_an_empty_bus_finds_nothing() {
+        let mut bus = Network::new(&[]);
+        assert_eq!(search_all(&mut bus), []);
+        assert_eq!(bus.resets, 1);
+    }
+
+    #[test]
+    fn search_finds_one_device() {
+        let sensor = rom(0x28, SERIAL);
+        let mut bus = Network::new(&[sensor]);
+        assert_eq!(search_all(&mut bus), [Ok(sensor)]);
+        // No fork, so the search knows there is no other device.
+        assert_eq!(bus.resets, 1);
+    }
+
+    #[test]
+    fn search_finds_several_devices_in_order() {
+        let roms = [
+            rom(0x28, SERIAL),
+            rom(0x28, [0x3F, 0xA2, 0x51, 0x0C, 0x00, 0x00]),
+            rom(0x10, [0xC4, 0x2E, 0x8A, 0x02, 0x08, 0x00]), // a DS18S20
+            rom(0x28, [0x01, 0x02, 0x03, 0x04, 0x05, 0x06]),
+            rom(0x28, [0xFF; 6]),
+        ];
+        let mut bus = Network::new(&roms);
+        assert_eq!(search_all(&mut bus), in_search_order(&roms));
+        assert_eq!(bus.resets, roms.len());
+    }
+
+    #[test]
+    fn search_finds_many_devices() {
+        // Made-up serials with spread bits: forks at many depths.
+        let roms: Vec<_> = (0..64u32)
+            .map(|n| {
+                let s = n.wrapping_mul(0x9E37_79B9).to_le_bytes();
+                rom(0x28, [s[0], s[1], s[2], s[3], 0x00, 0x00])
+            })
+            .collect();
+        let mut bus = Network::new(&roms);
+        assert_eq!(search_all(&mut bus), in_search_order(&roms));
+        assert_eq!(bus.resets, roms.len());
+    }
+
+    #[test]
+    fn search_forks_at_the_first_bit() {
+        // Families 0x28 (DS18B20) and 0x29 (DS2408) differ only in the
+        // first bit sent.
+        let ds18b20 = rom(0x28, SERIAL);
+        let ds2408 = rom(0x29, SERIAL);
+        let mut bus = Network::new(&[ds2408, ds18b20]);
+        assert_eq!(search_all(&mut bus), [Ok(ds18b20), Ok(ds2408)]);
+    }
+
+    #[test]
+    fn search_forks_at_the_last_serial_bit() {
+        // The latest bit where two valid ROM codes can part: after it, their
+        // CRCs differ too.
+        let low = rom(0x28, SERIAL);
+        let mut serial = SERIAL;
+        serial[5] ^= 0x80;
+        let high = rom(0x28, serial);
+        let mut bus = Network::new(&[high, low]);
+        assert_eq!(search_all(&mut bus), [Ok(low), Ok(high)]);
+    }
+
+    #[test]
+    fn search_forks_at_the_last_bit() {
+        // Two valid ROM codes can't differ only in the last bit, the top bit
+        // of the CRC. So the twin here has a bad CRC: the search still takes
+        // that fork, reports the bad ROM, and stops.
+        let sensor = rom(0x28, SERIAL);
+        assert_eq!(sensor[7] & 0x80, 0, "the sensor must be on the 0 side");
+        let mut twin = sensor;
+        twin[7] ^= 0x80;
+        let mut bus = Network::new(&[twin, sensor]);
+        assert_eq!(search_all(&mut bus), [Ok(sensor), Err(SearchError::BadRom)]);
+        assert_eq!(bus.resets, 2);
+    }
+
+    #[test]
+    fn search_stops_when_the_caller_does() {
+        // The DS18S20 comes first (family 0x10 has a 0 where 0x28 has the
+        // first 1), then the DS18B20 with the lower first serial bit.
+        let ds18s20 = rom(0x10, [0xC4, 0x2E, 0x8A, 0x02, 0x08, 0x00]);
+        let first = rom(0x28, [0x6A, 0x13, 0x9D, 0x07, 0x00, 0x00]);
+        let second = rom(0x28, SERIAL);
+        let mut bus = Network::new(&[second, ds18s20, first]);
+        let found = search(&mut bus).find(|found| found.is_ok_and(|rom| rom.family() == 0x28));
+        assert_eq!(found, Some(Ok(Rom::new(first).unwrap())));
+        // Two passes, one per ROM: the second DS18B20 was never searched.
+        assert_eq!(bus.resets, 2);
+    }
+
+    #[test]
+    fn search_without_answers_is_an_error() {
+        // A presence pulse, but then no device sends its bits: all 1s.
+        let mut bus = Recorder::present();
+        assert_eq!(search_all(&mut bus), [Err(SearchError::NoAnswer)]);
+    }
+
+    #[test]
+    fn search_on_a_shorted_bus_is_an_error() {
+        // A bus shorted to ground reads as a fork at every bit, and its ROM
+        // code of all 00 passes the CRC.
+        let mut bus = Recorder::present();
+        bus.to_read = [false; 128].into();
+        assert_eq!(search_all(&mut bus), [Err(SearchError::BadRom)]);
     }
 }
