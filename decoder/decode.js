@@ -15,11 +15,16 @@
 // 5. Deploy, then `cargo xtask schemas --publish`.
 // Paste this file again only when it changes; changes to nodes.toml arrive
 // over `aio/schemas`.
+// To keep sensor IDs across Node-RED restarts, set a persistent default
+// context store (`contextStorage` with `localfilesystem` in settings.js);
+// without it, they come back with each node's next packet.
 
-// Flow context keys: the latest schemas.json, and node ID -> sources of
-// the nodes that send but aren't in schemas.json.
+// Flow context keys: the latest schemas.json; node ID -> sources of the
+// nodes that send but aren't in schemas.json; and `<node_id>.<source>` ->
+// the repeated-group keys (like DS18B20 sensor IDs) seen so far, sorted.
 const SCHEMAS = "aio_schemas";
 const UNKNOWN = "aio_unknown_nodes";
+const GROUP_KEYS = "aio_group_keys";
 
 // The wire types: size in bytes, how to read one (little-endian), and the
 // missing value (MAX unsigned, MIN signed).
@@ -75,15 +80,18 @@ function decodePacket(msg) {
         return [msg, null];
     }
 
-    let sections;
+    let read;
     try {
-        sections = readSections(schemas, bytes);
+        read = readSections(schemas, bytes);
     } catch (e) {
         node.warn(`packet ${hex} from node ${nodeId} dropped: ${e.message}`);
         return null;
     }
+    const { sections, keys } = read;
 
-    const out = [];
+    // New sensors to announce: a group key not seen before, or an unknown
+    // node's first packet.
+    let announce = learnKeys(nodeId, keys);
     const known = schemas.nodes[nodeId];
     if (!known) {
         // Not in nodes.toml: on its first packet, a default device with the
@@ -92,7 +100,7 @@ function decodePacket(msg) {
         if (!(nodeId in unknown)) {
             unknown[nodeId] = Object.keys(sections);
             flow.set(UNKNOWN, unknown);
-            out.push(unknownDevice(schemas, nodeId, unknown[nodeId]));
+            announce = true;
         }
     } else {
         const sent = Object.keys(sections);
@@ -103,8 +111,9 @@ function decodePacket(msg) {
                 + `but nodes.toml gives it [${known.sources.join(", ")}]`,
             );
         }
-        // A missing source's fields become null, so HA shows them as
-        // unknown instead of keeping an old value.
+        // A missing source's fixed fields become null, so HA shows them as
+        // unknown instead of keeping an old value. Its group entries need
+        // nothing: their sensors show a missing entry as unknown anyway.
         for (const source of known.sources) {
             const kind = kindOf(schemas, source);
             if (kind && !(source in sections)) {
@@ -113,9 +122,40 @@ function decodePacket(msg) {
         }
     }
 
+    // Discovery first, so HA knows the sensors when the state arrives.
+    const out = announce ? devicesOf(schemas, nodeId) : [];
     const state = { ...sections, rssi: msg.payload.rssi ?? null, snr: msg.payload.snr ?? null };
     out.push({ topic: `aio/${nodeId}/state`, payload: state, retain: false });
     return [null, out];
+}
+
+// Remembers the group keys of one packet, per `<node_id>.<source>`, and
+// never forgets them. Returns whether one of them is new.
+function learnKeys(nodeId, keys) {
+    const remembered = flow.get(GROUP_KEYS) || {};
+    let learned = false;
+    for (const [source, sent] of Object.entries(keys)) {
+        const id = `${nodeId}.${source}`;
+        const old = remembered[id] || [];
+        const fresh = sent.filter((key) => !old.includes(key));
+        if (fresh.length > 0) {
+            remembered[id] = [...old, ...fresh].sort();
+            learned = true;
+        }
+    }
+    if (learned) {
+        flow.set(GROUP_KEYS, remembered);
+    }
+    return learned;
+}
+
+// The discovery messages of every device that holds a sensor of the node:
+// its default device, and each declared device with one of its sources.
+function devicesOf(schemas, nodeId) {
+    const topic = `aio/${nodeId}/state`;
+    return discovery(schemas).filter((msg) =>
+        Object.values(msg.payload.components).some((component) => component.state_topic === topic),
+    );
 }
 
 // One retained discovery message per HA device: each node's default device
@@ -181,18 +221,35 @@ function deviceConfig(id, name, components) {
     };
 }
 
-// One sensor per field of a node's source. None while the source isn't
-// ported yet.
+// One sensor per fixed field of a node's source, then one per group key
+// seen so far and group field. None while the source isn't ported yet.
 function sourceComponents(schemas, nodeId, source, heartbeat) {
     const components = {};
-    const kind = kindOf(schemas, source);
-    for (const field of kind ? kind.fields : []) {
-        const id = `aio_${nodeId}_${source}_${field.key}`;
-        components[id] = sensor(id, `${source} ${field.key}`, nodeId, `${source}.${field.key}`, heartbeat, {
+    // `key` is where the value sits in the source's state object.
+    const add = (key, name, path, field) => {
+        const id = `aio_${nodeId}_${source}_${key}`;
+        components[id] = sensor(id, name, nodeId, path, heartbeat, {
             unit_of_measurement: field.unit,
             device_class: field.device_class,
             state_class: field.state_class,
         });
+    };
+    const kind = kindOf(schemas, source);
+    if (!kind) {
+        return components;
+    }
+    for (const field of kind.fields) {
+        add(field.key, `${source} ${field.key}`, `${source}.${field.key}`, field);
+    }
+    const group = kind.group;
+    const keys = (group && (flow.get(GROUP_KEYS) || {})[`${nodeId}.${source}`]) || [];
+    for (const hex of keys) {
+        for (const field of group.fields) {
+            const key = entryKey(group, hex, field);
+            // `.get` renders None for an entry missing from a packet, which
+            // HA shows as unknown.
+            add(key, `${source} ${entryKey(group, hex, field, " ")}`, `${source}.get('${key}')`, field);
+        }
     }
     return components;
 }
@@ -239,14 +296,17 @@ function sensor(uniqueId, name, nodeId, path, heartbeat, options) {
 }
 
 // Reads the sections `{ [kind] [body] }+` after the node ID. Returns
-// source -> { field key -> value }; a value is raw / divisor, or null when
-// missing. Throws if the packet doesn't match the schemas.
+// `sections`, source -> { field key or entry key -> value }, and `keys`,
+// source -> the group keys in the packet, for kinds with a repeated group.
+// A value is raw / divisor, or null when missing. Throws if the packet
+// doesn't match the schemas.
 function readSections(schemas, bytes) {
     if (bytes.length < 2) {
         throw new Error("no sections");
     }
     const view = new DataView(bytes.buffer);
     const sections = {};
+    const keys = {};
     let i = 1;
     while (i < bytes.length) {
         const number = bytes[i];
@@ -258,20 +318,76 @@ function readSections(schemas, bytes) {
             throw new Error(`kind ${number} twice`);
         }
         i += 1;
-        const size = kind.fields.reduce((sum, field) => sum + typeOf(field).size, 0);
+        const size = sizeOf(kind.fields);
         if (i + size > bytes.length) {
             throw new Error(`kind ${number} needs ${size} bytes, but only ${bytes.length - i} are left`);
         }
         const values = {};
-        for (const field of kind.fields) {
-            const type = typeOf(field);
-            const raw = type.read(view, i);
-            values[field.key] = raw === type.missing ? null : raw / field.divisor;
-            i += type.size;
+        i = readFields(view, i, kind.fields, values, (field) => field.key);
+        if (kind.group) {
+            // No count field: the entries run to the end of the packet.
+            keys[kind.source] = readEntries(view, i, number, kind.group, values);
+            i = bytes.length;
         }
         sections[kind.source] = values;
     }
-    return sections;
+    return { sections, keys };
+}
+
+// Reads a repeated group's entries from byte i to the end of the packet
+// into `values`. Each entry is the key, then the group's fields. Returns
+// the keys as hex.
+function readEntries(view, i, number, group, values) {
+    const keySize = typeOf({ type: group.key_type }).size;
+    const entrySize = keySize + sizeOf(group.fields);
+    const left = view.byteLength - i;
+    if (left % entrySize !== 0) {
+        throw new Error(`kind ${number}'s entries take ${entrySize} bytes each, but ${left} are left`);
+    }
+    const keys = [];
+    while (i < view.byteLength) {
+        const hex = hexKey(view, i, keySize);
+        if (keys.includes(hex)) {
+            throw new Error(`${group.key} ${hex} twice`);
+        }
+        keys.push(hex);
+        i = readFields(view, i + keySize, group.fields, values, (field) => entryKey(group, hex, field));
+    }
+    return keys;
+}
+
+// Reads `fields` in order from byte i into `values`, each under the name
+// `nameOf(field)`. Returns the byte after them.
+function readFields(view, i, fields, values, nameOf) {
+    for (const field of fields) {
+        const type = typeOf(field);
+        const raw = type.read(view, i);
+        values[nameOf(field)] = raw === type.missing ? null : raw / field.divisor;
+        i += type.size;
+    }
+    return i;
+}
+
+// A group key as lowercase hex, 2 digits per byte, highest byte first: the
+// u16 0x3fa2, sent as a2 3f, becomes "3fa2". A key is never missing.
+function hexKey(view, i, size) {
+    let hex = "";
+    for (let at = i + size - 1; at >= i; at--) {
+        hex += view.getUint8(at).toString(16).padStart(2, "0");
+    }
+    return hex;
+}
+
+// Where one field of a group entry sits in its source's state object: the
+// entry's hex key, plus the field's key if the group has more than one
+// field. `_` joins them in the state (`0001_a`), a space in sensor names.
+function entryKey(group, hex, field, separator = "_") {
+    return group.fields.length === 1 ? hex : `${hex}${separator}${field.key}`;
+}
+
+// The bytes `fields` take on the wire.
+function sizeOf(fields) {
+    return fields.reduce((sum, field) => sum + typeOf(field).size, 0);
 }
 
 function typeOf(field) {

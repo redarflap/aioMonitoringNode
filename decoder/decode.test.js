@@ -32,6 +32,37 @@ const TEST_SCHEMAS = {
     reserved_node_ids: [0, 124],
 };
 
+// Kinds with a repeated group: the real ds18b20 (kind 1), and kind 201
+// "multi" with a fixed field and a two-field group under a 1-byte key.
+const GROUP_SCHEMAS = {
+    kinds: {
+        1: SCHEMAS.kinds[1],
+        4: SCHEMAS.kinds[4],
+        201: {
+            source: "multi",
+            fields: [{ key: "n", type: "u8", divisor: 1 }],
+            group: {
+                key: "id",
+                key_type: "u8",
+                fields: [
+                    { key: "a", type: "u8", divisor: 1 },
+                    { key: "b", type: "i16", divisor: 10, unit: "°C" },
+                ],
+            },
+        },
+    },
+    nodes: {
+        100: { name: "temps", heartbeat: 60, sources: ["battery", "ds18b20"] },
+        101: { name: "battery-only", heartbeat: 300, sources: ["battery"] },
+        102: { name: "multi", heartbeat: 60, sources: ["multi"] },
+    },
+    devices: {},
+    reserved_node_ids: [0, 124],
+};
+
+// A ds18b20 body: sensor 0x0001 at -10.125 °C, sensor 0x3fa2 at 21.5 °C.
+const TWO_SENSORS = "0100" + "5eff" + "a23f" + "5801";
+
 // The body of a kind 200 section, as hex.
 function testBody(a, b, c, d, e, f) {
     const body = Buffer.alloc(14);
@@ -46,6 +77,7 @@ function testBody(a, b, c, d, e, f) {
 
 // A fresh decode.js, run the way Node-RED runs a function node, with its own
 // flow context. `send` hands it one message and returns what it outputs.
+// `context` is the flow context.
 function decoder(schemas) {
     const run = new Function("msg", "node", "flow", CODE);
     const context = new Map();
@@ -56,7 +88,7 @@ function decoder(schemas) {
     if (schemas) {
         send({ topic: "aio/schemas", payload: schemas });
     }
-    return { send, warnings };
+    return { send, warnings, context };
 }
 
 // A packet as OpenMQTTGateway publishes it.
@@ -211,6 +243,79 @@ test("a message without a packet is dropped", () => {
     assert.equal(send({ topic: "omg/openmqttgateway/LORAtoMQTT", payload: '{"hex":"6404b9"}' }), null);
     assert.equal(send(packet("6404b")), null);
     assert.equal(warnings.length, 2);
+});
+
+test("ds18b20: one value per sensor, under its ID in hex", () => {
+    const { send, warnings } = decoder(GROUP_SCHEMAS);
+    assert.deepEqual(stateOf(send(packet(`6404b901${TWO_SENSORS}`))).payload, {
+        battery: { voltage: 3.7 },
+        ds18b20: { "0001": -10.125, "3fa2": 21.5 },
+        rssi: -71,
+        snr: 9.5,
+    });
+    assert.deepEqual(warnings, []);
+});
+
+test("ds18b20 without sensors is empty", () => {
+    const { send, warnings } = decoder(GROUP_SCHEMAS);
+    assert.deepEqual(stateOf(send(packet("6404b901"))).payload.ds18b20, {});
+    assert.deepEqual(warnings, []);
+});
+
+test("a missing temp is null, its neighbour isn't", () => {
+    const { send } = decoder(GROUP_SCHEMAS);
+    const state = stateOf(send(packet("64010100" + "0080" + "a23f5801"))).payload;
+    assert.deepEqual(state.ds18b20, { "0001": null, "3fa2": 21.5 });
+});
+
+test("a ds18b20 section missing from the packet is empty", () => {
+    const { send, warnings } = decoder(GROUP_SCHEMAS);
+    assert.deepEqual(stateOf(send(packet("6404b9"))).payload.ds18b20, {});
+    assert.deepEqual(warnings, ["node temps (100) sent [battery], but nodes.toml gives it [battery, ds18b20]"]);
+});
+
+test("a wrong entry length is dropped", () => {
+    const { send, warnings, context } = decoder(GROUP_SCHEMAS);
+    assert.equal(send(packet("640101005effa23f")), null);
+    // Nothing may follow a group.
+    assert.equal(send(packet("6401a23f580104b9")), null);
+    assert.deepEqual(warnings, [
+        "packet 640101005effa23f from node 100 dropped: kind 1's entries take 4 bytes each, but 6 are left",
+        "packet 6401a23f580104b9 from node 100 dropped: kind 1's entries take 4 bytes each, but 6 are left",
+    ]);
+    // A dropped packet teaches no sensor IDs.
+    assert.equal(context.get("aio_group_keys"), undefined);
+});
+
+test("a sensor twice is dropped", () => {
+    const { send, warnings } = decoder(GROUP_SCHEMAS);
+    assert.equal(send(packet("6401a23f5801a23f5901")), null);
+    assert.deepEqual(warnings, ["packet 6401a23f5801a23f5901 from node 100 dropped: sensor_id 3fa2 twice"]);
+});
+
+test("a group with two fields: <key>_<field>, next to the fixed fields", () => {
+    const { send, warnings } = decoder(GROUP_SCHEMAS);
+    // n = 5; entry 07: a = 1, b = -0.5; entry 0a: a missing, b = 12.3.
+    const output = send(packet("66c9" + "05" + "07" + "01" + "fbff" + "0a" + "ff" + "7b00"));
+    assert.deepEqual(stateOf(output).payload.multi, { n: 5, "07_a": 1, "07_b": -0.5, "0a_a": null, "0a_b": 12.3 });
+    assert.deepEqual(warnings, []);
+
+    const components = discoveryOf(output, "aio_102").payload.components;
+    assert.deepEqual(Object.keys(components), [
+        "aio_102_multi_n",
+        "aio_102_multi_07_a", "aio_102_multi_07_b",
+        "aio_102_multi_0a_a", "aio_102_multi_0a_b",
+        "aio_102_rssi", "aio_102_snr",
+    ]);
+    assert.deepEqual(components.aio_102_multi_07_b, {
+        platform: "sensor",
+        unique_id: "aio_102_multi_07_b",
+        name: "multi 07 b",
+        state_topic: "aio/102/state",
+        value_template: "{{ value_json.multi.get('07_b') }}",
+        unit_of_measurement: "°C",
+        expire_after: 150,
+    });
 });
 
 // The discovery message for `id` (`aio_<node_id>` or `aio_<key>`) among the
@@ -374,6 +479,101 @@ test("an unknown node that joins nodes.toml gets its real device", () => {
     };
     const output = send({ topic: "aio/schemas", payload: joined });
     assert.equal(discoveryOf(output, "aio_105").payload.device.name, "new");
+});
+
+test("a new sensor ID brings discovery before the state", () => {
+    const { send, warnings, context } = decoder(GROUP_SCHEMAS);
+    const first = send(packet("6404b901a23f5801"));
+    assert.deepEqual(topics(first), ["homeassistant/device/aio_100/config", "aio/100/state"]);
+    const components = discoveryOf(first, "aio_100").payload.components;
+    assert.deepEqual(Object.keys(components), [
+        "aio_100_battery_voltage", "aio_100_ds18b20_3fa2", "aio_100_rssi", "aio_100_snr",
+    ]);
+    assert.deepEqual(components.aio_100_ds18b20_3fa2, {
+        platform: "sensor",
+        unique_id: "aio_100_ds18b20_3fa2",
+        name: "ds18b20 3fa2",
+        state_topic: "aio/100/state",
+        value_template: "{{ value_json.ds18b20.get('3fa2') }}",
+        unit_of_measurement: "°C",
+        device_class: "temperature",
+        state_class: "measurement",
+        expire_after: 150,
+    });
+
+    // The same sensors again, or fewer: state only.
+    assert.deepEqual(topics(send(packet("6404b901a23f5901"))), ["aio/100/state"]);
+    assert.deepEqual(topics(send(packet("6404b901"))), ["aio/100/state"]);
+
+    // A new sensor: discovery again, with both.
+    const second = send(packet(`6404b901${TWO_SENSORS}`));
+    assert.deepEqual(topics(second), ["homeassistant/device/aio_100/config", "aio/100/state"]);
+    assert.deepEqual(Object.keys(discoveryOf(second, "aio_100").payload.components), [
+        "aio_100_battery_voltage", "aio_100_ds18b20_0001", "aio_100_ds18b20_3fa2", "aio_100_rssi", "aio_100_snr",
+    ]);
+    // Kept sorted per node and source, whatever order they came in.
+    assert.deepEqual(context.get("aio_group_keys"), { "100.ds18b20": ["0001", "3fa2"] });
+    assert.deepEqual(warnings, []);
+});
+
+test("a new sensor ID republishes the declared device with it, and the node's own", () => {
+    const schemas = {
+        ...GROUP_SCHEMAS,
+        devices: { heating: { name: "Heating", sources: [{ node: 100, source: "ds18b20" }] } },
+    };
+    const { send } = decoder(schemas);
+    const first = send(packet("6404b901a23f5801"));
+    assert.deepEqual(topics(first), [
+        "homeassistant/device/aio_100/config",
+        "homeassistant/device/aio_heating/config",
+        "aio/100/state",
+    ]);
+    assert.deepEqual(Object.keys(discoveryOf(first, "aio_100").payload.components), [
+        "aio_100_battery_voltage", "aio_100_rssi", "aio_100_snr",
+    ]);
+    assert.deepEqual(Object.keys(discoveryOf(first, "aio_heating").payload.components), ["aio_100_ds18b20_3fa2"]);
+
+    const second = send(packet(`6404b901${TWO_SENSORS}`));
+    assert.deepEqual(topics(second), topics(first));
+    assert.deepEqual(Object.keys(discoveryOf(second, "aio_heating").payload.components), [
+        "aio_100_ds18b20_0001", "aio_100_ds18b20_3fa2",
+    ]);
+});
+
+test("aio/schemas and HA online republish the sensor IDs seen so far", () => {
+    const { send } = decoder(GROUP_SCHEMAS);
+    send(packet(`6404b901${TWO_SENSORS}`));
+    const online = send({ topic: "homeassistant/status", payload: "online" });
+    const schemas = send({ topic: "aio/schemas", payload: GROUP_SCHEMAS });
+    for (const output of [online, schemas]) {
+        assert.deepEqual(Object.keys(discoveryOf(output, "aio_100").payload.components), [
+            "aio_100_battery_voltage", "aio_100_ds18b20_0001", "aio_100_ds18b20_3fa2", "aio_100_rssi", "aio_100_snr",
+        ]);
+    }
+
+    // Before any packet there are none.
+    const fresh = decoder().send({ topic: "aio/schemas", payload: GROUP_SCHEMAS });
+    assert.deepEqual(Object.keys(discoveryOf(fresh, "aio_100").payload.components), [
+        "aio_100_battery_voltage", "aio_100_rssi", "aio_100_snr",
+    ]);
+});
+
+test("an unknown node that sends ds18b20", () => {
+    const { send, warnings } = decoder(GROUP_SCHEMAS);
+    const first = send(packet("6901a23f5801"));
+    assert.deepEqual(topics(first), ["homeassistant/device/aio_105/config", "aio/105/state"]);
+    assert.deepEqual(stateOf(first).payload, { ds18b20: { "3fa2": 21.5 }, rssi: -71, snr: 9.5 });
+    const components = discoveryOf(first, "aio_105").payload.components;
+    assert.deepEqual(Object.keys(components), ["aio_105_ds18b20_3fa2", "aio_105_rssi", "aio_105_snr"]);
+    assert.equal(components.aio_105_ds18b20_3fa2.expire_after, undefined);
+
+    // A new sensor: its device again, with both.
+    const second = send(packet(`6901${TWO_SENSORS}`));
+    assert.deepEqual(topics(second), ["homeassistant/device/aio_105/config", "aio/105/state"]);
+    assert.deepEqual(Object.keys(discoveryOf(second, "aio_105").payload.components), [
+        "aio_105_ds18b20_0001", "aio_105_ds18b20_3fa2", "aio_105_rssi", "aio_105_snr",
+    ]);
+    assert.deepEqual(warnings, []);
 });
 
 test("a broken schemas.json is ignored", () => {
