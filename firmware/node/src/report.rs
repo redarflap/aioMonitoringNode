@@ -98,6 +98,8 @@ pub async fn task(hardware: radio::Hardware) {
 struct Snapshot {
     #[cfg(feature = "source-battery")]
     battery: proto::Battery,
+    #[cfg(feature = "source-eder")]
+    eder: proto::Eder,
     #[cfg(feature = "source-ds18b20")]
     ds18b20: crate::sources::ds18b20::Section,
 }
@@ -109,6 +111,8 @@ impl Snapshot {
         Some(Self {
             #[cfg(feature = "source-battery")]
             battery: crate::sources::battery::LATEST.lock(core::cell::Cell::get),
+            #[cfg(feature = "source-eder")]
+            eder: crate::sources::eder::LATEST.lock(core::cell::Cell::get)?,
             #[cfg(feature = "source-ds18b20")]
             ds18b20: crate::sources::ds18b20::LATEST.lock(|latest| latest.borrow().clone())?,
         })
@@ -125,6 +129,10 @@ impl Snapshot {
             .battery
             .changed(&last.battery, &config::BATTERY_THRESHOLDS)
         {
+            return true;
+        }
+        #[cfg(feature = "source-eder")]
+        if self.eder.changed(&last.eder, &config::EDER_THRESHOLDS) {
             return true;
         }
         #[cfg(feature = "source-ds18b20")]
@@ -147,6 +155,8 @@ impl Snapshot {
         let mut packet = Packet::new(config::NODE_ID);
         #[cfg(feature = "source-battery")]
         push(&mut packet, &self.battery);
+        #[cfg(feature = "source-eder")]
+        push(&mut packet, &self.eder);
         #[cfg(feature = "source-ds18b20")]
         push(&mut packet, &self.ds18b20);
         packet

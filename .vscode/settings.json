@@ -28,7 +28,10 @@
     "AIO_PIN_LORA_RST": "22",
     "AIO_PIN_BATTERY_ADC": "2",
     "AIO_BATTERY_DIVIDER_PERMILLE": "2000",
-    "AIO_PIN_ONEWIRE": "3"
+    "AIO_PIN_ONEWIRE": "3",
+    // dev-c6 doesn't run eder; these only let rust-analyzer check its code.
+    "AIO_THRESHOLDS_EDER": "0,0,0,1,0,0,5,0,0,-,5,-,-,-,0,-,-,-",
+    "AIO_PIN_UART_RX": "4"
   },
   // Tests need `std`, so don't build them for the chip.
   "rust-analyzer.cargo.allTargets": false,

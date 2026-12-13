@@ -79,6 +79,8 @@ pub fn init(peripherals: Peripherals) -> Board {
     info!("battery pin: adc {}", config::BATTERY_ADC);
     #[cfg(feature = "onewire")]
     info!("1-Wire pins: {}", config::ONEWIRE_PINS);
+    #[cfg(feature = "source-eder")]
+    info!("uart pin: rx {}", config::UART_RX);
 
     Board {
         radio: radio::Hardware { spi, pins },
@@ -87,8 +89,29 @@ pub fn init(peripherals: Peripherals) -> Board {
             battery: battery::init(peripherals.ADC1),
             #[cfg(feature = "onewire")]
             onewire: config::ONEWIRE_PINS.map(OneWireBus::new),
+            #[cfg(feature = "source-eder")]
+            uart: eder_uart(peripherals.UART1),
         },
     }
+}
+
+/// The UART from the Eder: receive only, 38400 8N1. It hands over every
+/// byte as soon as it comes (a FIFO threshold of 1), so the eder task can
+/// time the gaps between telegrams.
+#[cfg(feature = "source-eder")]
+fn eder_uart(
+    uart: esp_hal::peripherals::UART1<'static>,
+) -> esp_hal::uart::UartRx<'static, esp_hal::Async> {
+    use esp_hal::uart::{Config, RxConfig, UartRx};
+
+    let config = Config::default()
+        .with_baudrate(eder::BAUD)
+        .with_rx(RxConfig::default().with_fifo_full_threshold(1));
+    // Can't fail: 38400 baud and a threshold of 1 suit every UART.
+    UartRx::new(uart, config)
+        .unwrap()
+        .with_rx(pin(config::UART_RX))
+        .into_async()
 }
 
 /// Turns a GPIO number into an esp-hal pin.

@@ -33,6 +33,9 @@ pub struct Framer {
     buf: [u8; TELEGRAM_LEN],
     /// Bytes since the last gap, also those that no longer fit into `buf`.
     len: usize,
+    /// The UART reported an error since the last gap, so a byte may be
+    /// wrong or lost.
+    spoiled: bool,
 }
 
 /// What [`Framer::gap`] found since the gap before.
@@ -44,6 +47,8 @@ pub enum Burst<'a> {
     Telegram(&'a [u8; TELEGRAM_LEN]),
     /// This many bytes, but a telegram has `TELEGRAM_LEN`: dropped.
     Dropped(usize),
+    /// A UART error came in between: dropped, whatever its length.
+    Spoiled(usize),
 }
 
 impl Framer {
@@ -51,7 +56,19 @@ impl Framer {
         Self {
             buf: [0; TELEGRAM_LEN],
             len: 0,
+            spoiled: false,
         }
+    }
+
+    /// Whether nothing came since the last gap: no bytes, no error.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0 && !self.spoiled
+    }
+
+    /// The UART reported an error (framing, parity, overflow): the burst
+    /// is dropped at the next gap.
+    pub fn error(&mut self) {
+        self.spoiled = true;
     }
 
     /// Takes bytes as the UART hands them over, in chunks of any size.
@@ -68,6 +85,9 @@ impl Framer {
     /// over.
     pub fn gap(&mut self) -> Burst<'_> {
         let len = core::mem::take(&mut self.len);
+        if core::mem::take(&mut self.spoiled) {
+            return Burst::Spoiled(len);
+        }
         match len {
             0 => Burst::Empty,
             TELEGRAM_LEN => Burst::Telegram(&self.buf),
@@ -282,6 +302,34 @@ mod tests {
 
     #[test]
     fn nothing_between_gaps() {
-        assert_eq!(Framer::new().gap(), Burst::Empty);
+        let mut framer = Framer::new();
+        assert!(framer.is_empty());
+        assert_eq!(framer.gap(), Burst::Empty);
+        framer.push(&[1]);
+        assert!(!framer.is_empty());
+        framer.gap();
+        assert!(framer.is_empty());
+    }
+
+    #[test]
+    fn an_error_spoils_the_burst() {
+        let t = telegram();
+        let mut framer = Framer::new();
+        framer.push(&t[..100]);
+        framer.error();
+        // The UART dropped the bad byte, the rest still came.
+        framer.push(&t[101..]);
+        assert_eq!(framer.gap(), Burst::Spoiled(191));
+        // Even with the right length.
+        framer.error();
+        framer.push(&t);
+        assert_eq!(framer.gap(), Burst::Spoiled(192));
+        // An error alone isn't nothing.
+        framer.error();
+        assert!(!framer.is_empty());
+        assert_eq!(framer.gap(), Burst::Spoiled(0));
+        // The next telegram counts again.
+        framer.push(&t);
+        assert_eq!(framer.gap(), Burst::Telegram(&t));
     }
 }

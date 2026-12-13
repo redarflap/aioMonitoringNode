@@ -1376,6 +1376,7 @@ dependencies = [
  "critical-section",
  "defmt 1.2.0",
  "ds18b20",
+ "eder",
  "embassy-executor",
  "embassy-sync 0.8.0",
  "embassy-time",
