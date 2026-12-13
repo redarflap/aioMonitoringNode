@@ -4,3 +4,5 @@ version = "0.1.0"
 edition.workspace = true
 
 [dependencies]
+# A telegram turns into kind 2's section.
+proto = { path = "../proto" }
