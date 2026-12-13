@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "crates/ds18b20",
     "crates/eder",
     "crates/lp-shared",
     "crates/onewire",
@@ -11,6 +12,7 @@ members = [
     "xtask",
 ]
 default-members = [   # what a plain `cargo test` covers
+    "crates/ds18b20",
     "crates/eder",
     "crates/lp-shared",
     "crates/onewire",

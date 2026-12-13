@@ -362,6 +362,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ds18b20"
+version = "0.1.0"
+dependencies = [
+ "onewire",
+]
+
+[[package]]
 name = "eder"
 version = "0.1.0"
 
