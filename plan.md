@@ -5,7 +5,7 @@ What to build next, simplest first. `ARCHITECTURE.md` has the target design.
 - One step at a time. Before starting a step, expand it here into small sub-steps, each with a check and a commit.
 - When a decision changes, update `ARCHITECTURE.md` in the same commit.
 - "Decide first" items need the user's answer before any code.
-- A check that needs a board can wait: the step gets committed anyway, and the check moves to "Open hardware checks" at the end.
+- For now only the firmware gets developed; all hardware tests come at the end. A step is checked with host tests and builds, and anything that needs a board goes straight to "Open hardware checks" instead of becoming a sub-step.
 
 ## 5. `eder` and `pyromat`
 
