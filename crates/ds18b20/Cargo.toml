@@ -3,5 +3,10 @@ name = "ds18b20"
 version = "0.1.0"
 edition.workspace = true
 
+[features]
+# `ds18b20::fake`: a fake bus with DS18B20s, for host tests of crates on top
+# (lp-shared). Brings in `std`, so never turn it on for the chip.
+fake = []
+
 [dependencies]
 onewire = { path = "../onewire" }

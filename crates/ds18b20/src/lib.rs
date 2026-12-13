@@ -6,9 +6,13 @@
 //!
 //! The sensors need their VDD pin wired (3 wires). Parasite power would need
 //! a strong pull-up during the conversion, which the bus doesn't drive.
-#![cfg_attr(not(test), no_std)]
+// The `fake` feature brings in `std`; only host tests turn it on.
+#![cfg_attr(not(any(test, feature = "fake")), no_std)]
 
 use onewire::{Bus, NoPresence, Rom};
+
+#[cfg(any(test, feature = "fake"))]
+pub mod fake;
 
 /// The family code of a DS18B20.
 pub const FAMILY: u8 = 0x28;
@@ -93,8 +97,24 @@ impl Sensor {
         })
     }
 
+    /// The sensor with this ROM code and a saved [`Sensor::answered`], or
+    /// `None` if it isn't a DS18B20. For a sensor kept across a restart, like
+    /// on the coprocessor, so that the power-on rule of [`Sensor::read`]
+    /// still holds.
+    pub fn resume(rom: Rom, answered: bool) -> Option<Self> {
+        let mut sensor = Self::new(rom)?;
+        sensor.answered = answered;
+        Some(sensor)
+    }
+
     pub fn rom(&self) -> &Rom {
         &self.rom
+    }
+
+    /// Whether the last read gave a temperature (or was skipped as
+    /// [`ReadError::PowerOn`]). Save it to [`Sensor::resume`] the sensor.
+    pub fn answered(&self) -> bool {
+        self.answered
     }
 
     /// See [`sensor_id`].
@@ -143,120 +163,8 @@ fn read_scratchpad(bus: &mut impl Bus, rom: &Rom) -> Result<i16, ReadError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fake::{FakeBus, FakeSensor, rom, scratchpad};
     use onewire::crc8;
-    use std::collections::VecDeque;
-
-    /// A scratchpad as a DS18B20 sends it at 12-bit resolution, with the
-    /// temperature word `temp` (least significant byte first) and its CRC.
-    fn scratchpad(temp: [u8; 2]) -> [u8; 9] {
-        let mut bytes = [temp[0], temp[1], 0x4B, 0x46, 0x7F, 0xFF, 0x0C, 0x10, 0];
-        bytes[8] = crc8(&bytes[..8]);
-        bytes
-    }
-
-    /// One DS18B20 on the fake bus.
-    struct FakeSensor {
-        rom: [u8; 8],
-        /// What it measures, in 1/16 °C. A Convert-T copies it into the
-        /// scratchpad.
-        temp: i16,
-        scratchpad: [u8; 9],
-    }
-
-    impl FakeSensor {
-        /// A sensor that has just been powered up: its scratchpad holds
-        /// 85.0 °C until the first Convert-T.
-        fn new(rom: [u8; 8], temp: i16) -> Self {
-            Self {
-                rom,
-                temp,
-                scratchpad: scratchpad(POWER_ON_TEMP.to_le_bytes()),
-            }
-        }
-    }
-
-    /// DS18B20s on one bus, acting on the master's commands like real ones.
-    /// Logs what the master writes.
-    #[derive(Default)]
-    struct FakeBus {
-        sensors: Vec<FakeSensor>,
-        /// The line is stuck low.
-        shorted: bool,
-        /// One entry per reset: the bytes written after it.
-        written: Vec<Vec<u8>>,
-        /// The bits of the byte being written.
-        bits: Vec<bool>,
-        /// The scratchpad bits the selected sensor still has to send.
-        to_read: VecDeque<bool>,
-    }
-
-    impl FakeBus {
-        fn new(sensors: Vec<FakeSensor>) -> Self {
-            Self {
-                sensors,
-                ..Self::default()
-            }
-        }
-
-        /// Acts on the bytes written since the last reset, once they form a
-        /// command.
-        fn act(&mut self) {
-            match self.written.last().unwrap().as_slice() {
-                [0xCC, 0x44] => {
-                    for sensor in &mut self.sensors {
-                        sensor.scratchpad = scratchpad(sensor.temp.to_le_bytes());
-                    }
-                }
-                [0x55, rom @ .., 0xBE] if rom.len() == 8 => {
-                    // No match: nobody sends, and the master reads 1s.
-                    if let Some(sensor) = self.sensors.iter().find(|s| s.rom == rom) {
-                        self.to_read = sensor
-                            .scratchpad
-                            .iter()
-                            .flat_map(|byte| (0..8).map(move |i| byte >> i & 1 == 1))
-                            .collect();
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
-    impl Bus for FakeBus {
-        fn reset(&mut self) -> bool {
-            self.written.push(Vec::new());
-            self.bits.clear();
-            self.to_read.clear();
-            // A line stuck low looks like a presence pulse.
-            self.shorted || !self.sensors.is_empty()
-        }
-
-        fn write_bit(&mut self, bit: bool) {
-            self.bits.push(bit);
-            if self.bits.len() == 8 {
-                let byte = (0..8).filter(|&i| self.bits[i]).map(|i| 1 << i).sum();
-                self.bits.clear();
-                self.written
-                    .last_mut()
-                    .expect("write before reset")
-                    .push(byte);
-                self.act();
-            }
-        }
-
-        fn read_bit(&mut self) -> bool {
-            // Without a sensor sending, the pull-up reads 1.
-            !self.shorted && self.to_read.pop_front().unwrap_or(true)
-        }
-    }
-
-    /// A DS18B20's ROM code, with a valid CRC.
-    fn rom(serial: [u8; 6]) -> [u8; 8] {
-        let mut rom = [FAMILY, 0, 0, 0, 0, 0, 0, 0];
-        rom[1..7].copy_from_slice(&serial);
-        rom[7] = crc8(&rom[..7]);
-        rom
-    }
 
     fn sensor(rom: [u8; 8]) -> Sensor {
         Sensor::new(Rom::new(rom).unwrap()).unwrap()
@@ -465,6 +373,21 @@ mod tests {
 
         assert_eq!(poll(&mut bus, &mut sensors), [Err(ReadError::PowerOn)]);
         assert_eq!(poll(&mut bus, &mut sensors), [Ok(1360)]);
+    }
+
+    #[test]
+    fn resumed_sensor_keeps_the_power_on_rule() {
+        let mut bus = FakeBus::new(vec![FakeSensor::new(rom(B), 0)]);
+        let mut first = sensor(rom(A));
+        assert_eq!(first.read(&mut bus), Err(ReadError::NoAnswer));
+        assert!(!first.answered());
+
+        // A restart keeps the flag, so A's power-on value is still skipped.
+        let rom_a = Rom::new(rom(A)).unwrap();
+        let mut resumed = Sensor::resume(rom_a, first.answered()).unwrap();
+        bus.sensors.push(FakeSensor::new(rom(A), 344));
+        assert_eq!(resumed.read(&mut bus), Err(ReadError::PowerOn));
+        assert!(resumed.answered());
     }
 
     #[test]
