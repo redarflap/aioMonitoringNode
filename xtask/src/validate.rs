@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 
-use crate::config::{Board, Chip, NodesFile, Radio, Source};
+use crate::config::{Board, Chip, NodesFile, Power, Radio, Source};
 use crate::packet;
 
 /// Runs every rule and prints what they find. Warnings are only printed, errors fail the check.
@@ -19,6 +19,7 @@ pub fn run(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Result<(), St
     errors.extend(no_reserved_node_ids(nodes));
     errors.extend(has_sources(nodes));
     errors.extend(sources_have_pins(boards, nodes));
+    errors.extend(listening_sources_always_on(nodes));
     errors.extend(thresholds_are_fields(nodes));
     errors.extend(max_per_bus_only_on_ds18b20(nodes));
     errors.extend(packet_fits(boards, nodes));
@@ -128,8 +129,8 @@ fn sources_have_pins(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Vec
             let (group, found) = match source {
                 Source::Battery => ("battery", board.battery.is_some()),
                 Source::Ds18b20 => ("onewire", !board.onewire.is_empty()),
-                // Not ported yet, so they have no pins yet.
-                Source::Eder | Source::Pyromat => continue,
+                Source::Eder => ("uart", board.uart.is_some()),
+                Source::Pyromat => ("can", board.can.is_some()),
             };
             if !found {
                 errors.push(format!(
@@ -138,6 +139,25 @@ fn sources_have_pins(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Vec
                     node.board
                 ));
             }
+        }
+    }
+    errors
+}
+
+/// A node with a listening source (eder, pyromat) is `always-on`: its device
+/// sends on its own, and a sleeping node would miss it.
+fn listening_sources_always_on(nodes: &NodesFile) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (name, node) in &nodes.nodes {
+        if !matches!(node.power, Power::DeepSleep) {
+            continue;
+        }
+        for source in node.sources.keys().filter(|source| source.listens()) {
+            errors.push(format!(
+                "node `{name}`: source `{}` listens for data its device sends on its own, \
+                 so it needs power = \"always-on\"",
+                source.name()
+            ));
         }
     }
     errors
@@ -617,18 +637,82 @@ mod tests {
             reserved_node_ids = []
             nodes.good = { board = "c6-dev", node_id = 100, power = "always-on", heartbeat = 60, min_interval = 10, sources.battery = { thresholds = { voltage = 2 } } }
             nodes.bad = { board = "c6-dev", node_id = 101, power = "always-on", heartbeat = 60, min_interval = 10, sources.battery = { thresholds = { foo = 1 } } }
-            nodes.unported = { board = "c6-dev", node_id = 102, power = "always-on", heartbeat = 60, min_interval = 10, sources.eder = { thresholds = { pressure = 5 } } }
+            nodes.eder = { board = "c6-dev", node_id = 102, power = "always-on", heartbeat = 60, min_interval = 10, sources.eder = { thresholds = { pressure = 5, error = 0 } } }
             nodes.group = { board = "c6-dev", node_id = 103, power = "always-on", heartbeat = 60, min_interval = 10, sources.ds18b20 = { thresholds = { temp = 2 } } }
             nodes.group-key = { board = "c6-dev", node_id = 104, power = "always-on", heartbeat = 60, min_interval = 10, sources.ds18b20 = { thresholds = { sensor_id = 2 } } }
             "#,
         );
-        // A group's fields take thresholds, its key doesn't.
+        // A group's fields take thresholds, its key doesn't. A bit field
+        // takes one for all its flags, so a flag takes none.
+        let errors = thresholds_are_fields(&nodes);
         assert_eq!(
-            thresholds_are_fields(&nodes),
+            errors[..2],
             [
                 "node `bad`: source `battery` has no field `foo`; its fields are: voltage",
-                "node `group-key`: source `ds18b20` has no field `sensor_id`; its fields are: temp",
-                "node `unported`: source `eder` has no field `pressure`; it has no fields yet",
+                "node `eder`: source `eder` has no field `error`; its fields are: flags, \
+                 refill_mode, degassing_status, level, refill_start, refill_stop, pressure, \
+                 pressure_target_min, pressure_target_max, pump1_speed, temperature, \
+                 pressure_bottom, pressure_top, pcb_temperature, refill_rest, pump1_seconds, \
+                 refill_total, degassing_seconds",
+            ]
+        );
+        assert_eq!(
+            errors[2..],
+            ["node `group-key`: source `ds18b20` has no field `sensor_id`; its fields are: temp"]
+        );
+    }
+
+    #[test]
+    fn eder_needs_uart_and_pyromat_can_pins() {
+        let boards: BTreeMap<String, Board> = toml::from_str(
+            r#"
+            [with-both]
+            chip = "esp32s3"
+            radio = "sx127x"
+            lora = { sck = 36, mosi = 35, miso = 37, cs = 5, rst = 6 }
+            uart = { rx = 17 }
+            can = { tx = 42, rx = 41 }
+
+            [without]
+            chip = "esp32s3"
+            radio = "sx127x"
+            lora = { sck = 36, mosi = 35, miso = 37, cs = 5, rst = 6 }
+            "#,
+        )
+        .unwrap();
+        let nodes = nodes(
+            r#"
+            reserved_node_ids = []
+            nodes.good = { board = "with-both", node_id = 100, power = "always-on", heartbeat = 60, min_interval = 10, sources.eder = {}, sources.pyromat = {} }
+            nodes.bad = { board = "without", node_id = 101, power = "always-on", heartbeat = 60, min_interval = 10, sources.eder = {}, sources.pyromat = {} }
+            "#,
+        );
+        assert_eq!(
+            sources_have_pins(&boards, &nodes),
+            [
+                "node `bad`: source `eder` needs `uart` pins, but board `without` has none",
+                "node `bad`: source `pyromat` needs `can` pins, but board `without` has none",
+            ]
+        );
+    }
+
+    #[test]
+    fn listening_sources_need_always_on() {
+        let nodes = nodes(
+            r#"
+            reserved_node_ids = []
+            nodes.awake = { board = "b", node_id = 100, power = "always-on", heartbeat = 60, min_interval = 10, sources.eder = {}, sources.pyromat = {} }
+            nodes.sleepy = { board = "b", node_id = 101, power = "deep-sleep", heartbeat = 60, min_interval = 10, sources.battery = {}, sources.eder = {}, sources.pyromat = {} }
+            nodes.polls = { board = "b", node_id = 102, power = "deep-sleep", heartbeat = 60, min_interval = 10, sources.battery = {}, sources.ds18b20 = { max_per_bus = 3 } }
+            "#,
+        );
+        assert_eq!(
+            listening_sources_always_on(&nodes),
+            [
+                "node `sleepy`: source `eder` listens for data its device sends on its own, \
+                 so it needs power = \"always-on\"",
+                "node `sleepy`: source `pyromat` listens for data its device sends on its own, \
+                 so it needs power = \"always-on\"",
             ]
         );
     }

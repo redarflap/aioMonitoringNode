@@ -231,8 +231,8 @@ mod tests {
             "#,
         )
         .unwrap();
-        // Nodes sorted by ID; eder has no kind yet, but a node can still run it.
-        // Device sources keep their order from nodes.toml.
+        // Nodes sorted by ID. Device sources keep their order from
+        // nodes.toml. Kinds 2 and 3 have their own test.
         let expected = r#"{
   "kinds": {
     "1": {
@@ -305,7 +305,33 @@ mod tests {
   ]
 }
 "#;
-        assert_eq!(render(&nodes), expected);
+        let text = render(&nodes);
+        assert!(text.ends_with("}\n"));
+        let mut actual: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let kinds = actual["kinds"].as_object_mut().unwrap();
+        assert!(kinds.remove("2").is_some());
+        assert!(kinds.remove("3").is_some());
+        let expected: serde_json::Value = serde_json::from_str(expected).unwrap();
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn eder_and_pyromat_kinds() {
+        let kinds = serde_json::to_value(kinds()).unwrap();
+        let eder = &kinds["2"];
+        assert_eq!(eder["source"], "eder");
+        assert_eq!(eder["fields"].as_array().unwrap().len(), 18);
+        // The flags are a bit field.
+        let flags = &eder["fields"][0];
+        assert_eq!(flags["key"], "flags");
+        assert_eq!(flags["bits"][1]["key"], "error");
+        assert_eq!(flags["bits"][4]["bit"], 5);
+        assert_eq!(eder["fields"][1].get("bits"), None);
+
+        let pyromat = &kinds["3"];
+        assert_eq!(pyromat["source"], "pyromat");
+        assert_eq!(pyromat["fields"].as_array().unwrap().len(), 14);
+        assert_eq!(pyromat.get("group"), None);
     }
 
     #[test]

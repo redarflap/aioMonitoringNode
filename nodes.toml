@@ -38,3 +38,19 @@ power = "always-on"
 heartbeat = 60       # s, short for testing
 min_interval = 10    # s
 sources.battery = {}
+
+[nodes.eder-gateway]
+board = "feather-s3"
+node_id = 3
+power = "always-on"
+heartbeat = 300      # s
+min_interval = 10    # s: a flag change goes out within 10 s
+sources.eder = {}
+
+[nodes.pyromat-gateway]
+board = "pyromat-s3"
+node_id = 4
+power = "always-on"
+heartbeat = 300      # s
+min_interval = 30    # s
+sources.pyromat = {}

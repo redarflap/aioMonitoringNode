@@ -343,6 +343,24 @@ mod tests {
     }
 
     #[test]
+    fn uart_and_can_pins_become_env_vars() {
+        let board: Board = toml::from_str(
+            r#"
+            chip = "esp32s3"
+            radio = "sx127x"
+            lora = { sck = 36, mosi = 35, miso = 37, cs = 5, rst = 6 }
+            uart = { rx = 17 }
+            can = { tx = 42, rx = 41 }
+            "#,
+        )
+        .unwrap();
+        let env = board_env(&board);
+        assert_eq!(env["AIO_PIN_UART_RX"], "17");
+        assert_eq!(env["AIO_PIN_CAN_TX"], "42");
+        assert_eq!(env["AIO_PIN_CAN_RX"], "41");
+    }
+
+    #[test]
     fn tcxo_becomes_env_var() {
         let board: Board = toml::from_str(
             r#"
@@ -379,8 +397,12 @@ sources.eder = {}",
         ));
         // The battery's one field, voltage, has no default threshold.
         assert_eq!(env["AIO_THRESHOLDS_BATTERY"], "-");
-        // eder isn't ported yet, so it has no fields to export.
-        assert!(!env.contains_key("AIO_THRESHOLDS_EDER"));
+        // One per eder field: flags, refill_mode, ... degassing_seconds.
+        assert_eq!(
+            env["AIO_THRESHOLDS_EDER"],
+            "0,0,0,1,0,0,5,0,0,-,5,-,-,-,0,-,-,-"
+        );
+        assert!(!env.contains_key("AIO_THRESHOLDS_PYROMAT"));
     }
 
     #[test]

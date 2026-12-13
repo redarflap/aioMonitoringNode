@@ -141,6 +141,33 @@ test("the message from dev-c6, with the real schemas.json", () => {
     assert.deepEqual(warnings, []);
 });
 
+test("the eder gateway's packet, with the real schemas.json", () => {
+    const { send, warnings } = decoder(SCHEMAS);
+    // The golden bytes of crates/proto/src/eder.rs.
+    const body = "09000227141e" + "c800bc00f8008813c000f4fff503350c2b00" + "40e201001503000004030201";
+    assert.deepEqual(stateOf(send(packet(`0302${body}`))).payload.eder, {
+        warning: true, error: false, refill: false, pump1: true, rapid_degassing: false,
+        refill_mode: 0, degassing_status: 2, level: 39, refill_start: 20, refill_stop: 30,
+        pressure: 2, pressure_target_min: 1.88, pressure_target_max: 2.48, pump1_speed: 50,
+        temperature: 19.2, pressure_bottom: -12, pressure_top: 1013, pcb_temperature: 31.25,
+        refill_rest: 43, pump1_seconds: 123456, refill_total: 789, degassing_seconds: 0x01020304,
+    });
+    assert.deepEqual(warnings, []);
+});
+
+test("the pyromat gateway's packet, with the real schemas.json", () => {
+    const { send, warnings } = decoder(SCHEMAS);
+    // The golden bytes of crates/proto/src/pyromat.rs.
+    const body = "0402e101e70207029b01f0052003cd003c00fc085a001e0038ff9101";
+    assert.deepEqual(stateOf(send(packet(`0403${body}`))).payload.pyromat, {
+        temp_system: 51.6, temp_return: 48.1, temp_buffer_top: 74.3, temp_buffer_middle: 51.9,
+        temp_buffer_bottom: 41.1, temp_exhaust: 152, temp_system_target: 80, rest_o2: 20.5,
+        rest_o2_target: 6, fan_rpm: 2300, air_primary: 90, air_secondary: 30,
+        valve_return_mixing: -200, valve_buffer: 401,
+    });
+    assert.deepEqual(warnings, []);
+});
+
 test("battery 0xb9 is 3.7 V", () => {
     const { send } = decoder(SCHEMAS);
     const state = stateOf(send(packet("6404b9"))).payload;
@@ -402,6 +429,8 @@ test("dev-c6's discovery, from the real schemas.json", () => {
     });
     // One message per node, nothing else.
     assert.deepEqual(topics(output), [
+        "homeassistant/device/aio_3/config",
+        "homeassistant/device/aio_4/config",
         "homeassistant/device/aio_100/config",
         "homeassistant/device/aio_101/config",
     ]);

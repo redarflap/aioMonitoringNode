@@ -1,6 +1,7 @@
 # Hardware: board name -> chip, radio chip, pin numbers and the battery divider.
 # Each source adds its own pins (UART, ...) when it gets ported.
 # `onewire` lists one GPIO per 1-Wire bus; each bus needs a 4.7 kOhm pull-up to 3.3 V.
+# `uart` is a UART the node only listens on (eder), `can` the pins to a CAN transceiver (pyromat).
 # A device's pins are decided right before it gets flashed; until then they may be placeholders.
 
 [boards.c6-dev] # from the board's schematic
@@ -17,3 +18,15 @@ tcxo_mv = 1800                                                               # l
 lora = { sck = 5, mosi = 6, miso = 3, cs = 7, rst = 8, irq = 33, busy = 34 }
 battery = { adc = 1, divider = 2.0 }                                         # LilyGo's ~2:1 divider
 onewire = [12, 15, 16]                                                       # the legacy temp station's buses
+
+[boards.feather-s3] # the eder gateway's; from docs/legacy-porting.md
+chip = "esp32s3"
+radio = "sx127x"
+lora = { sck = 36, mosi = 35, miso = 37, cs = 5, rst = 6 } # DIO0 is wired, but to an unknown GPIO
+uart = { rx = 17 }                                        # from the Eder; TX on GPIO 18 is wired but unused
+
+[boards.pyromat-s3] # placeholders: the real pins are still unknown
+chip = "esp32s3"
+radio = "sx127x"
+lora = { sck = 12, mosi = 11, miso = 13, cs = 10, rst = 9 } # placeholder
+can = { tx = 42, rx = 41 }                                  # placeholder: the legacy Kconfig's S3 defaults
