@@ -60,6 +60,27 @@ const GROUP_SCHEMAS = {
     reserved_node_ids: [0, 124],
 };
 
+// Kind 202 "flags": a plain field between two bit fields, one of them a
+// u32 with its top bit as a flag.
+const BIT_SCHEMAS = {
+    kinds: {
+        202: {
+            source: "flags",
+            fields: [
+                {
+                    key: "flags", type: "u8", divisor: 1,
+                    bits: [{ key: "error", bit: 1, device_class: "problem" }, { key: "pump", bit: 3 }],
+                },
+                { key: "mode", type: "u8", divisor: 1 },
+                { key: "more", type: "u32", divisor: 1, bits: [{ key: "top", bit: 31 }] },
+            ],
+        },
+    },
+    nodes: { 100: { name: "flagged", heartbeat: 60, sources: ["flags"] } },
+    devices: {},
+    reserved_node_ids: [0, 124],
+};
+
 // A ds18b20 body: sensor 0x0001 at -10.125 °C, sensor 0x3fa2 at 21.5 °C.
 const TWO_SENSORS = "0100" + "5eff" + "a23f" + "5801";
 
@@ -582,4 +603,61 @@ test("a broken schemas.json is ignored", () => {
     assert.equal(warnings.length, 1);
     // The old one still decodes.
     assert.equal(stateOf(send(packet("6404b9"))).payload.battery.voltage, 3.7);
+});
+
+test("a bit field gives one true or false per flag, and not the number", () => {
+    const { send, warnings } = decoder(BIT_SCHEMAS);
+    // flags 0x0a: bits 1 and 3; mode 7; more 0x80000000: bit 31.
+    assert.deepEqual(stateOf(send(packet("64ca" + "0a" + "07" + "00000080"))).payload.flags, {
+        error: true, pump: true, mode: 7, top: true,
+    });
+    // flags 0x02: bit 1 only; more 0x7fffffff: everything but bit 31.
+    assert.deepEqual(stateOf(send(packet("64ca" + "02" + "07" + "ffffff7f"))).payload.flags, {
+        error: true, pump: false, mode: 7, top: false,
+    });
+    // Other bits don't matter.
+    assert.deepEqual(stateOf(send(packet("64ca" + "f5" + "07" + "00000000"))).payload.flags, {
+        error: false, pump: false, mode: 7, top: false,
+    });
+    assert.deepEqual(warnings, []);
+});
+
+test("a missing bit field makes all its flags null", () => {
+    const { send } = decoder(BIT_SCHEMAS);
+    assert.deepEqual(stateOf(send(packet("64ca" + "ff" + "07" + "ffffffff"))).payload.flags, {
+        error: null, pump: null, mode: 7, top: null,
+    });
+});
+
+test("a bit field's source missing from the packet makes its flags null", () => {
+    const schemas = { ...BIT_SCHEMAS, kinds: { ...BIT_SCHEMAS.kinds, 4: SCHEMAS.kinds[4] } };
+    schemas.nodes = { 100: { name: "flagged", heartbeat: 60, sources: ["battery", "flags"] } };
+    const { send } = decoder(schemas);
+    assert.deepEqual(stateOf(send(packet("6404b9"))).payload.flags, {
+        error: null, pump: null, mode: null, top: null,
+    });
+});
+
+test("a bit field becomes one binary_sensor per flag", () => {
+    const output = decoder().send({ topic: "aio/schemas", payload: BIT_SCHEMAS });
+    const components = discoveryOf(output, "aio_100").payload.components;
+    assert.deepEqual(Object.keys(components), [
+        "aio_100_flags_error", "aio_100_flags_pump", "aio_100_flags_mode", "aio_100_flags_top",
+        "aio_100_rssi", "aio_100_snr",
+    ]);
+    assert.deepEqual(components.aio_100_flags_error, {
+        platform: "binary_sensor",
+        unique_id: "aio_100_flags_error",
+        name: "flags error",
+        state_topic: "aio/100/state",
+        value_template: "{{ value_json.flags.error }}",
+        device_class: "problem",
+        expire_after: 150,
+        payload_on: "True",
+        payload_off: "False",
+    });
+    // Without a device class, the flag has none.
+    assert.equal(components.aio_100_flags_pump.platform, "binary_sensor");
+    assert.equal("device_class" in components.aio_100_flags_pump, false);
+    assert.equal(components.aio_100_flags_mode.platform, "sensor");
 });

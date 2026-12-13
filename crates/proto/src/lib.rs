@@ -66,7 +66,8 @@ pub struct Field {
     /// Empty for a plain number. Otherwise the field is a set of on/off
     /// flags in an unsigned type: the decoder shows one `binary_sensor` per
     /// bit, and not the number itself. The threshold still applies to the
-    /// whole number, so 0 sends a packet when any flag changes.
+    /// whole number, so 0 sends a packet when any flag changes. Only fixed
+    /// fields can have bits, not those of a repeated group.
     pub bits: &'static [Bit],
 }
 
@@ -211,7 +212,9 @@ mod tests {
     fn sections_follow_the_field_rules() {
         assert_valid_fields(Battery::FIELDS);
         assert_valid_fields(<Ds18b20>::FIELDS);
-        assert_valid_fields(<Ds18b20>::GROUP.unwrap().fields);
+        let group = <Ds18b20>::GROUP.unwrap();
+        assert_valid_fields(group.fields);
+        assert!(group.fields.iter().all(|field| field.bits.is_empty()));
     }
 
     #[test]

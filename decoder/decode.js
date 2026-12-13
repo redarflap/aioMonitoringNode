@@ -117,7 +117,9 @@ function decodePacket(msg) {
         for (const source of known.sources) {
             const kind = kindOf(schemas, source);
             if (kind && !(source in sections)) {
-                sections[source] = Object.fromEntries(kind.fields.map((field) => [field.key, null]));
+                sections[source] = Object.fromEntries(
+                    kind.fields.flatMap(stateKeys).map((key) => [key, null]),
+                );
             }
         }
     }
@@ -221,8 +223,9 @@ function deviceConfig(id, name, components) {
     };
 }
 
-// One sensor per fixed field of a node's source, then one per group key
-// seen so far and group field. None while the source isn't ported yet.
+// One sensor per fixed field of a node's source (one binary_sensor per
+// flag of a bit field), then one per group key seen so far and group field.
+// None while the source isn't ported yet.
 function sourceComponents(schemas, nodeId, source, heartbeat) {
     const components = {};
     // `key` is where the value sits in the source's state object.
@@ -239,7 +242,16 @@ function sourceComponents(schemas, nodeId, source, heartbeat) {
         return components;
     }
     for (const field of kind.fields) {
-        add(field.key, `${source} ${field.key}`, `${source}.${field.key}`, field);
+        if (!field.bits) {
+            add(field.key, `${source} ${field.key}`, `${source}.${field.key}`, field);
+            continue;
+        }
+        for (const bit of field.bits) {
+            const id = `aio_${nodeId}_${source}_${bit.key}`;
+            components[id] = binarySensor(
+                id, `${source} ${bit.key}`, nodeId, `${source}.${bit.key}`, heartbeat, bit.device_class,
+            );
+        }
     }
     const group = kind.group;
     const keys = (group && (flow.get(GROUP_KEYS) || {})[`${nodeId}.${source}`]) || [];
@@ -293,6 +305,18 @@ function sensor(uniqueId, name, nodeId, path, heartbeat, options) {
         component.expire_after = Math.ceil(2.5 * heartbeat);
     }
     return component;
+}
+
+// One binary_sensor component for a flag of a bit field. The state holds
+// true, false or null, which the template renders as True, False or None;
+// HA shows None as unknown.
+function binarySensor(uniqueId, name, nodeId, path, heartbeat, deviceClass) {
+    return {
+        ...sensor(uniqueId, name, nodeId, path, heartbeat, { device_class: deviceClass }),
+        platform: "binary_sensor",
+        payload_on: "True",
+        payload_off: "False",
+    };
 }
 
 // Reads the sections `{ [kind] [body] }+` after the node ID. Returns
@@ -357,15 +381,31 @@ function readEntries(view, i, number, group, values) {
 }
 
 // Reads `fields` in order from byte i into `values`, each under the name
-// `nameOf(field)`. Returns the byte after them.
+// `nameOf(field)`. A bit field gives one true or false per flag instead,
+// under the flag's key (only fixed fields have bits). Returns the byte
+// after them.
 function readFields(view, i, fields, values, nameOf) {
     for (const field of fields) {
         const type = typeOf(field);
         const raw = type.read(view, i);
-        values[nameOf(field)] = raw === type.missing ? null : raw / field.divisor;
+        const missing = raw === type.missing;
+        if (field.bits) {
+            for (const bit of field.bits) {
+                // `>>>` reads bit 31 of a u32 as 1, not as a sign.
+                values[bit.key] = missing ? null : ((raw >>> bit.bit) & 1) === 1;
+            }
+        } else {
+            values[nameOf(field)] = missing ? null : raw / field.divisor;
+        }
         i += type.size;
     }
     return i;
+}
+
+// Where a fixed field's values sit in its source's state object: under its
+// key, or under its flags' keys if it's a bit field.
+function stateKeys(field) {
+    return field.bits ? field.bits.map((bit) => bit.key) : [field.key];
 }
 
 // A group key as lowercase hex, 2 digits per byte, highest byte first: the
