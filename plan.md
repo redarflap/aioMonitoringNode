@@ -7,43 +7,6 @@ What to build next, simplest first. `ARCHITECTURE.md` has the target design.
 - "Decide first" items need the user's answer before any code.
 - For now only the firmware gets developed; all hardware tests come at the end. A step is checked with host tests and builds, and anything that needs a board goes straight to "Open hardware checks" instead of becoming a sub-step.
 
-## 5. `eder` and `pyromat`
-
-Decided: the field types of kinds 2 and 3 (see "Kinds" in `ARCHITECTURE.md`).
-
-- The 5 Eder flags share one byte. The schema learns bit fields, so the decoder turns each flag into an on/off `binary_sensor`, like the legacy ones.
-- The pyromat air flaps stay `u16` for now. The side-by-side check logs raw values; kind 3 can still narrow them before step 7, because nothing has sent it yet.
-- `valveBuffer` keeps its name (`valve_buffer`). HA's "Holzkessel Status" (codes 100–401) is the only legacy sensor it could be; the side-by-side check compares them.
-- Only the wire types are fixed. Names, divisors, units and thresholds are schema metadata and can change later without a new kind.
-
-How it works:
-
-- **Both sources only listen** and need `power = "always-on"`. Values older than 5 minutes are sent as missing (whole telegram for eder, per field for pyromat), so a cut cable shows up as unknown in HA instead of old values.
-- **eder:** UART at 38400 8N1, RX only. A telegram ends after a few ms of silence on the line; exactly 192 bytes is a telegram, anything else is dropped. Each telegram is complete, so the task stores its section right away and wakes the report task.
-- **pyromat:** TWAI at 125 kbit/s in listen-only mode, so the node never ACKs and can't disturb the boiler's bus. Each frame updates its fields; once a second the task stores the section and wakes the report task.
-- **The send policy decides**, as for every source: a change by more than its threshold (at most every `min_interval`), else every `heartbeat`. No legacy "send every 30 s".
-- **Board pins:** `uart = { rx }` and `can = { tx, rx }` in `boards.toml`, buses like `onewire`. New boards `feather-s3` (the eder gateway's, pins known) and `pyromat-s3` (placeholder pins); new nodes `eder-gateway` (node_id 3) and `pyromat-gateway` (node_id 4). They aren't flashed before step 7.
-
-1. **Bit fields in `crates/proto`.** `Field` gets `bits` (key, bit number, HA `device_class`), exported to `schemas.json` and documented in `ARCHITECTURE.md`.
-   Check: `cargo test`, `cargo xtask schemas` leaves `schemas.json` unchanged (no kind has bits yet). Commit.
-2. **Bit fields in the decoder.** The state gets one `true`/`false`/`null` per bit, discovery one `binary_sensor` per bit.
-   Check: `node --test decoder/decode.test.js`. Commit.
-3. **Kind 2 in `crates/proto`.** An `Eder` section with all 18 fields, encoded straight from `FIELDS`, so schema and encoder can't drift apart.
-   Check: golden bytes, threshold tests, a multi-section test. Commit.
-4. **`crates/eder`.** A framer (bytes plus "line went quiet" in, 192-byte telegrams out) and `parse` (big-endian offsets from `ederbuffer.h` → `proto::Eder`, flags with `1 << bit`, out-of-range percentages → missing).
-   Check: host tests with a made-up telegram, the legacy 120 + 72 chunks, a lone 72-byte tail and an overlong burst. Commit.
-5. **Kind 3 in `crates/proto`.** A `Pyromat` section with 14 fields, like kind 2.
-   Check: golden bytes, threshold tests. Commit.
-6. **`crates/pyromat`.** A collector: CAN frames (ID strictly between 0x200 and 0x600, 8 data bytes) update the fields from the index table; `snapshot(now)` marks fields older than 5 minutes missing.
-   Check: host tests per index, signed values, ignored frames, staleness. Commit.
-7. **xtask.** `uart` and `can` pins (pin rules, `sources_have_pins`, `AIO_PIN_*`), a rule that listening sources need `always-on`, the `eder` and `pyromat` arms. The new boards and nodes, then `cargo xtask schemas`.
-   Check: `cargo test`, `cargo xtask check` (fails with eder on a deep-sleep node), the diff of `schemas.json` shows kinds 2 and 3 and the two nodes. Commit.
-8. **Firmware `eder`.** `src/board/` builds the async UART; the task frames, parses and stores; `Snapshot` and `config.rs` get the section and its thresholds.
-   Check: `cargo xtask build eder-gateway`. Commit.
-9. **Firmware `pyromat`.** `src/board/` builds the listen-only TWAI; the task collects frames and stores a snapshot every second.
-   Check: `cargo xtask build --all`, `cargo xtask clippy` for both gateways. Commit.
-10. **Wrap-up.** Update "Built so far" in `ARCHITECTURE.md`, move the side-by-side board check to "Open hardware checks", delete this step.
-
 ## 6. Deep sleep and the coprocessor
 
 - HP core: wake, sample, policy, send, sleep; backup timer of 2 × `heartbeat`.
@@ -54,7 +17,7 @@ How it works:
 
 ## 7. Reflash the legacy nodes
 
-- temp-stations = `battery` + `ds18b20`, deep sleep; eder gateway = `eder`; pyromat gateway = `pyromat`.
+- temp-stations = `battery` + `ds18b20`, deep sleep. The gateways are in `nodes.toml` already: `eder-gateway` and `pyromat-gateway` (set the real pins of `pyromat-s3` first).
 - One node at a time: reflash, then remove its ID from `reserved_node_ids`.
 - When all are done: delete the legacy Node-RED flow and `docs/legacy-porting.md`.
 
@@ -63,6 +26,27 @@ How it works:
 ## Open hardware checks
 
 Built and committed, but not yet tried on a board. Delete each line once it passes.
+
+### `eder` side by side with the legacy gateway (step 5)
+
+On a spare board, next to the legacy gateway: give its `boards.toml` entry `uart = { rx = <pin> }`, wire that pin and GND to the Eder's TX line (in parallel to the legacy gateway's RX), add `sources.eder = {}` to its node, paste the new `decoder/decode.js` into the Node-RED function node, then `cargo xtask run <node>`.
+
+- The log shows an `eder:` line per telegram, and no `dropped` warnings after the first one. If every burst is dropped as too long, telegrams follow each other closer than `GAP_MS` (5 ms): lower it in `crates/eder`.
+- HA shows `eder warning`, `error`, `refill`, `pump1` and `rapid_degassing` as on/off sensors that match the Eder's display (`pump1` on while the pump runs). The legacy ones differ: they decoded the flags wrongly.
+- Pressure, target pressures, level, temperature and refill start/stop/rest match the legacy "Expansionsautomat" sensors.
+- With the RX wire unplugged, the values turn unknown after 5 minutes.
+
+### `pyromat` side by side with the legacy gateway (step 5)
+
+On a spare board with a CAN transceiver: give its `boards.toml` entry `can = { tx = <pin>, rx = <pin> }`, connect CAN H, CAN L and GND to the boiler's bus next to the legacy gateway, add `sources.pyromat = {}` to its node, paste the new `decoder/decode.js` into Node-RED, then `cargo xtask run <node>`.
+
+- Once a minute the log counts frames, those with values, and no errors. Errors but no frames: check CAN H/L and the bitrate.
+- The legacy gateway keeps working (listen-only never touches the bus).
+- Temperatures, `rest_o2`, `rest_o2_target` and `fan_rpm` match the legacy "Holzkessel" sensors, without the legacy flips to 0 (like Rest-O2 Soll).
+- Write down `air_primary`, `air_secondary`, `valve_return_mixing` and `valve_buffer` next to the legacy "Klappe primär/sekundär", "Mischer Rücklauf" and "Holzkessel Status". Then, in `crates/proto/src/pyromat.rs`, give them divisors and units, narrow the flaps to `u8` if their raw values stay at or below 254, and rename `valve_buffer` to `status` if it matches "Holzkessel Status".
+- With the bus unplugged, the values turn unknown after 5 minutes.
+
+When both pass, delete the eder-gateway and pyromat-gateway sections of `docs/legacy-porting.md`.
 
 ### `ds18b20` on dev-c6 (step 4)
 
