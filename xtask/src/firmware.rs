@@ -418,6 +418,7 @@ sources.eder = {}",
             device_class: None,
             state_class: None,
             threshold,
+            bits: &[],
         }
     }
 

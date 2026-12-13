@@ -39,6 +39,7 @@ impl Section for Battery {
         device_class: Some("voltage"),
         state_class: Some("measurement"),
         threshold: None,
+        bits: &[],
     }];
 
     fn encode(&self, out: &mut Bytes) -> Result<(), CapacityError> {
