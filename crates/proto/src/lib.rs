@@ -8,9 +8,11 @@ use heapless::{CapacityError, Vec};
 
 mod battery;
 mod ds18b20;
+mod eder;
 
 pub use battery::Battery;
 pub use ds18b20::{Ds18b20, InsertError, Reading};
+pub use eder::Eder;
 
 /// The most bytes a LoRa packet can carry.
 pub const MAX_PACKET_LEN: usize = 255;
@@ -40,6 +42,45 @@ impl Type {
             Type::U32 | Type::I32 => 4,
         }
     }
+
+    /// The missing value: `MIN` for signed types, `MAX` for unsigned ones.
+    pub const fn missing(self) -> i64 {
+        match self {
+            Type::U8 => u8::MAX as i64,
+            Type::I8 => i8::MIN as i64,
+            Type::U16 => u16::MAX as i64,
+            Type::I16 => i16::MIN as i64,
+            Type::U32 => u32::MAX as i64,
+            Type::I32 => i32::MIN as i64,
+        }
+    }
+
+    /// Appends `value` little-endian in `size()` bytes. `value` must fit the
+    /// type: the bytes above are cut off.
+    fn write(self, value: i64, out: &mut Bytes) -> Result<(), CapacityError> {
+        out.extend_from_slice(&value.to_le_bytes()[..self.size()])
+    }
+}
+
+/// Appends the body of a section with fixed fields only: `values[i]` as
+/// `fields[i].ty`, in wire order. Each value must fit its type.
+fn encode_fields(fields: &[Field], values: &[i64], out: &mut Bytes) -> Result<(), CapacityError> {
+    for (field, &value) in fields.iter().zip(values) {
+        field.ty.write(value, out)?;
+    }
+    Ok(())
+}
+
+/// Whether any of `now` changed since `last` by more than its threshold, for
+/// a section with fixed fields only. All three lists are in `fields` order;
+/// a field's missing value counts as `None` (see `policy::changed`).
+fn fields_changed(fields: &[Field], now: &[i64], last: &[i64], thresholds: &[Option<u32>]) -> bool {
+    let value = |field: &Field, raw: i64| (raw != field.ty.missing()).then_some(raw);
+    fields.iter().zip(now.iter().zip(last)).zip(thresholds).any(
+        |((field, (&now, &last)), &threshold)| {
+            policy::changed(value(field, last), value(field, now), threshold)
+        },
+    )
 }
 
 /// One value of a section, as the decoder and Home Assistant need it.
@@ -69,6 +110,55 @@ pub struct Field {
     /// whole number, so 0 sends a packet when any flag changes. Only fixed
     /// fields can have bits, not those of a repeated group.
     pub bits: &'static [Bit],
+}
+
+impl Field {
+    /// A plain number: no unit, no classes, no threshold and no bits. The
+    /// `with_*` methods add them, so a section's `FIELDS` stay short.
+    pub const fn new(key: &'static str, ty: Type, divisor: u32) -> Self {
+        Self {
+            key,
+            ty,
+            divisor,
+            unit: None,
+            device_class: None,
+            state_class: None,
+            threshold: None,
+            bits: &[],
+        }
+    }
+
+    pub const fn with_unit(self, unit: &'static str) -> Self {
+        Self {
+            unit: Some(unit),
+            ..self
+        }
+    }
+
+    pub const fn with_device_class(self, device_class: &'static str) -> Self {
+        Self {
+            device_class: Some(device_class),
+            ..self
+        }
+    }
+
+    pub const fn with_state_class(self, state_class: &'static str) -> Self {
+        Self {
+            state_class: Some(state_class),
+            ..self
+        }
+    }
+
+    pub const fn with_threshold(self, threshold: u32) -> Self {
+        Self {
+            threshold: Some(threshold),
+            ..self
+        }
+    }
+
+    pub const fn with_bits(self, bits: &'static [Bit]) -> Self {
+        Self { bits, ..self }
+    }
 }
 
 /// One on/off flag inside a field: bit `bit` of its value.
@@ -211,6 +301,7 @@ mod tests {
     #[test]
     fn sections_follow_the_field_rules() {
         assert_valid_fields(Battery::FIELDS);
+        assert_valid_fields(Eder::FIELDS);
         assert_valid_fields(<Ds18b20>::FIELDS);
         let group = <Ds18b20>::GROUP.unwrap();
         assert_valid_fields(group.fields);
@@ -289,9 +380,63 @@ mod tests {
     }
 
     #[test]
+    fn missing_values() {
+        assert_eq!(Type::U8.missing(), 0xFF);
+        assert_eq!(Type::I8.missing(), -0x80);
+        assert_eq!(Type::U16.missing(), 0xFFFF);
+        assert_eq!(Type::I16.missing(), -0x8000);
+        assert_eq!(Type::U32.missing(), 0xFFFF_FFFF);
+        assert_eq!(Type::I32.missing(), -0x8000_0000);
+    }
+
+    #[test]
+    fn write_is_little_endian() {
+        let written = |ty: Type, value: i64| {
+            let mut out = Bytes::new();
+            ty.write(value, &mut out).unwrap();
+            out
+        };
+        assert_eq!(written(Type::U8, 0xAB), [0xAB]);
+        assert_eq!(written(Type::I8, -2), [0xFE]);
+        assert_eq!(written(Type::U16, 0x1234), [0x34, 0x12]);
+        assert_eq!(written(Type::I16, -0x8000), [0x00, 0x80]);
+        assert_eq!(written(Type::U32, 0xFFFF_FFFF), [0xFF; 4]);
+        assert_eq!(written(Type::I32, -2), [0xFE, 0xFF, 0xFF, 0xFF]);
+    }
+
+    #[test]
+    fn fields_changed_treats_the_missing_value_as_none() {
+        let fields = [
+            Field::new("a", Type::I16, 1).with_threshold(5),
+            Field::new("b", Type::U8, 1),
+        ];
+        let thresholds = [Some(5), None];
+        let missing = Type::I16.missing();
+        // Within the threshold, and a field without one.
+        assert!(!fields_changed(
+            &fields,
+            &[105, 0],
+            &[100, 200],
+            &thresholds
+        ));
+        assert!(fields_changed(&fields, &[106, 0], &[100, 0], &thresholds));
+        // Missing <-> there is a change, even though -32768 is far from 0
+        // only as a number.
+        assert!(fields_changed(&fields, &[missing, 0], &[0, 0], &thresholds));
+        assert!(fields_changed(&fields, &[0, 0], &[missing, 0], &thresholds));
+        assert!(!fields_changed(
+            &fields,
+            &[missing, 0],
+            &[missing, 0],
+            &thresholds
+        ));
+    }
+
+    #[test]
     fn threshold_counts() {
         assert_eq!(Fill::<0xF0>::THRESHOLDS, 0);
         assert_eq!(Battery::THRESHOLDS, 1);
+        assert_eq!(Eder::THRESHOLDS, 18);
         // No fixed fields, one group field.
         assert_eq!(<Ds18b20>::THRESHOLDS, 1);
     }
