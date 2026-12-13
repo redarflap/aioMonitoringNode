@@ -63,6 +63,23 @@ pub struct Field {
     /// worth a packet. `None`: the field never triggers a packet and only
     /// rides along.
     pub threshold: Option<u32>,
+    /// Empty for a plain number. Otherwise the field is a set of on/off
+    /// flags in an unsigned type: the decoder shows one `binary_sensor` per
+    /// bit, and not the number itself. The threshold still applies to the
+    /// whole number, so 0 sends a packet when any flag changes.
+    pub bits: &'static [Bit],
+}
+
+/// One on/off flag inside a field: bit `bit` of its value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bit {
+    /// The flag's name, for example `error`. The decoder uses it as the key
+    /// in the state JSON, in place of the field's key.
+    pub key: &'static str,
+    /// 0 is the lowest bit.
+    pub bit: u8,
+    /// HA's device class for binary sensors, for example `problem`.
+    pub device_class: Option<&'static str>,
 }
 
 /// A repeated group at the end of a section: entries of a key and some
@@ -146,9 +163,100 @@ impl Packet {
     }
 }
 
+/// Checks the rules every section's fields follow, for each section's tests.
+#[cfg(test)]
+pub(crate) fn assert_valid_fields(fields: &[Field]) {
+    // The keys in the state JSON: each field's key, or its bits' keys.
+    let mut keys = std::vec::Vec::new();
+    for field in fields {
+        if field.bits.is_empty() {
+            keys.push(field.key);
+            continue;
+        }
+        let key = field.key;
+        assert!(
+            matches!(field.ty, Type::U8 | Type::U16 | Type::U32),
+            "{key}: bits need an unsigned type"
+        );
+        assert_eq!(field.divisor, 1, "{key}: bits need divisor 1");
+        assert_eq!(field.unit, None, "{key}: bits have no unit");
+        assert_eq!(
+            field.device_class, None,
+            "{key}: bits have their own classes"
+        );
+        assert_eq!(field.state_class, None, "{key}: bits have no state class");
+        let mut seen = std::vec::Vec::new();
+        for bit in field.bits {
+            assert!(
+                usize::from(bit.bit) < 8 * field.ty.size(),
+                "{key}.{}: bit {} doesn't fit",
+                bit.key,
+                bit.bit
+            );
+            assert!(!seen.contains(&bit.bit), "{key}: bit {} twice", bit.bit);
+            seen.push(bit.bit);
+            keys.push(bit.key);
+        }
+    }
+    for (i, key) in keys.iter().enumerate() {
+        assert!(!keys[..i].contains(key), "key `{key}` twice");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sections_follow_the_field_rules() {
+        assert_valid_fields(Battery::FIELDS);
+        assert_valid_fields(<Ds18b20>::FIELDS);
+        assert_valid_fields(<Ds18b20>::GROUP.unwrap().fields);
+    }
+
+    #[test]
+    #[should_panic(expected = "key `b` twice")]
+    fn a_bit_key_may_not_repeat_a_field_key() {
+        let plain = |key| Field {
+            key,
+            ty: Type::U8,
+            divisor: 1,
+            unit: None,
+            device_class: None,
+            state_class: None,
+            threshold: None,
+            bits: &[],
+        };
+        let flags = Field {
+            key: "flags",
+            bits: &[Bit {
+                key: "b",
+                bit: 0,
+                device_class: None,
+            }],
+            ..plain("flags")
+        };
+        assert_valid_fields(&[plain("a"), flags, plain("b")]);
+    }
+
+    #[test]
+    #[should_panic(expected = "bit 8 doesn't fit")]
+    fn bits_must_fit_the_type() {
+        assert_valid_fields(&[Field {
+            key: "flags",
+            ty: Type::U8,
+            divisor: 1,
+            unit: None,
+            device_class: None,
+            state_class: None,
+            threshold: Some(0),
+            bits: &[Bit {
+                key: "high",
+                bit: 8,
+                device_class: None,
+            }],
+        }]);
+    }
 
     /// A test-only section of kind `KIND`. `Fill(len, value)` has a body of
     /// `len` bytes, all set to `value`. It has no fields, so it never changes.

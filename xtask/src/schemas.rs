@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use proto::{Field, Group, Type};
+use proto::{Bit, Field, Group, Type};
 use serde::Serialize;
 
 use crate::config::{self, NodesFile, Source};
@@ -60,6 +60,19 @@ struct FieldSchema {
     device_class: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     state_class: Option<&'static str>,
+    /// The field's on/off flags; left out for a plain number.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    bits: Vec<BitSchema>,
+}
+
+/// One on/off flag of a field: the decoder shows it as a `binary_sensor`.
+#[derive(Serialize)]
+struct BitSchema {
+    key: &'static str,
+    /// 0 is the lowest bit.
+    bit: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    device_class: Option<&'static str>,
 }
 
 /// One node from `nodes.toml`.
@@ -179,6 +192,15 @@ fn field_schema(field: &Field) -> FieldSchema {
         unit: field.unit,
         device_class: field.device_class,
         state_class: field.state_class,
+        bits: field.bits.iter().map(bit_schema).collect(),
+    }
+}
+
+fn bit_schema(bit: &Bit) -> BitSchema {
+    BitSchema {
+        key: bit.key,
+        bit: bit.bit,
+        device_class: bit.device_class,
     }
 }
 
@@ -296,10 +318,42 @@ mod tests {
             device_class: None,
             state_class: None,
             threshold: Some(0),
+            bits: &[],
         };
         assert_eq!(
             serde_json::to_string(&field_schema(&field)).unwrap(),
             r#"{"key":"flags","type":"u8","divisor":1}"#
+        );
+    }
+
+    #[test]
+    fn bits() {
+        let field = Field {
+            key: "flags",
+            ty: Type::U8,
+            divisor: 1,
+            unit: None,
+            device_class: None,
+            state_class: None,
+            threshold: Some(0),
+            bits: &[
+                Bit {
+                    key: "error",
+                    bit: 1,
+                    device_class: Some("problem"),
+                },
+                Bit {
+                    key: "pump",
+                    bit: 3,
+                    device_class: None,
+                },
+            ],
+        };
+        assert_eq!(
+            serde_json::to_string(&field_schema(&field)).unwrap(),
+            r#"{"key":"flags","type":"u8","divisor":1,"bits":["#.to_string()
+                + r#"{"key":"error","bit":1,"device_class":"problem"},"#
+                + r#"{"key":"pump","bit":3}]}"#
         );
     }
 }

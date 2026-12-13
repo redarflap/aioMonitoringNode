@@ -91,6 +91,7 @@ impl<const N: usize> Section for Ds18b20<N> {
             device_class: Some("temperature"),
             state_class: Some("measurement"),
             threshold: Some(7),
+            bits: &[],
         }],
     });
 
