@@ -371,6 +371,9 @@ dependencies = [
 [[package]]
 name = "eder"
 version = "0.1.0"
+dependencies = [
+ "proto",
+]
 
 [[package]]
 name = "embassy-embedded-hal"
