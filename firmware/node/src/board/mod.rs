@@ -81,6 +81,8 @@ pub fn init(peripherals: Peripherals) -> Board {
     info!("1-Wire pins: {}", config::ONEWIRE_PINS);
     #[cfg(feature = "source-eder")]
     info!("uart pin: rx {}", config::UART_RX);
+    #[cfg(feature = "source-pyromat")]
+    info!("can pins: tx {}, rx {}", config::CAN_TX, config::CAN_RX);
 
     Board {
         radio: radio::Hardware { spi, pins },
@@ -91,8 +93,36 @@ pub fn init(peripherals: Peripherals) -> Board {
             onewire: config::ONEWIRE_PINS.map(OneWireBus::new),
             #[cfg(feature = "source-eder")]
             uart: eder_uart(peripherals.UART1),
+            #[cfg(feature = "source-pyromat")]
+            can: pyromat_can(peripherals.TWAI0),
         },
     }
+}
+
+/// The Pyromat's CAN bus: 125 kbit/s, listen-only, so the node never sends,
+/// not even an ACK, and can't disturb the boiler. It takes every frame; the
+/// pyromat crate picks the ones it needs.
+#[cfg(feature = "source-pyromat")]
+fn pyromat_can(
+    twai: esp_hal::peripherals::TWAI0<'static>,
+) -> esp_hal::twai::Twai<'static, esp_hal::Async> {
+    use esp_hal::twai::filter::SingleStandardFilter;
+    use esp_hal::twai::{BaudRate, TwaiConfiguration, TwaiMode};
+
+    let mut can = TwaiConfiguration::new(
+        twai,
+        pin(config::CAN_RX),
+        pin(config::CAN_TX),
+        BaudRate::B125K,
+        TwaiMode::ListenOnly,
+    )
+    .into_async();
+    // Every ID, every RTR bit, any data: so it doesn't depend on what the
+    // filter registers hold after reset.
+    can.set_filter(
+        const { SingleStandardFilter::new(b"xxxxxxxxxxx", b"x", [b"xxxxxxxx", b"xxxxxxxx"]) },
+    );
+    can.start()
 }
 
 /// The UART from the Eder: receive only, 38400 8N1. It hands over every

@@ -6,10 +6,13 @@ use proto::Battery;
 use proto::Ds18b20;
 #[cfg(feature = "source-eder")]
 use proto::Eder;
+#[cfg(feature = "source-pyromat")]
+use proto::Pyromat;
 #[cfg(any(
     feature = "source-battery",
     feature = "source-ds18b20",
-    feature = "source-eder"
+    feature = "source-eder",
+    feature = "source-pyromat"
 ))]
 use proto::Section;
 
@@ -167,6 +170,16 @@ pub const UART_RX: u8 = parse_u8(env!("AIO_PIN_UART_RX"));
 #[cfg(feature = "source-eder")]
 pub const EDER_THRESHOLDS: [Option<u32>; Eder::THRESHOLDS] =
     parse_list(env!("AIO_THRESHOLDS_EDER"));
+
+/// The GPIOs to the CAN transceiver of the Pyromat's bus.
+#[cfg(feature = "source-pyromat")]
+pub const CAN_TX: u8 = parse_u8(env!("AIO_PIN_CAN_TX"));
+#[cfg(feature = "source-pyromat")]
+pub const CAN_RX: u8 = parse_u8(env!("AIO_PIN_CAN_RX"));
+/// One threshold per field of `Pyromat::FIELDS`, like `BATTERY_THRESHOLDS`.
+#[cfg(feature = "source-pyromat")]
+pub const PYROMAT_THRESHOLDS: [Option<u32>; Pyromat::THRESHOLDS] =
+    parse_list(env!("AIO_THRESHOLDS_PYROMAT"));
 
 /// SX126x only: the voltage in mV that the radio feeds its TCXO.
 /// `None` when the board has no TCXO.

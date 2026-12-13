@@ -29,9 +29,12 @@
     "AIO_PIN_BATTERY_ADC": "2",
     "AIO_BATTERY_DIVIDER_PERMILLE": "2000",
     "AIO_PIN_ONEWIRE": "3",
-    // dev-c6 doesn't run eder; these only let rust-analyzer check its code.
+    // dev-c6 doesn't run eder or pyromat; these only let rust-analyzer check their code.
     "AIO_THRESHOLDS_EDER": "0,0,0,1,0,0,5,0,0,-,5,-,-,-,0,-,-,-",
-    "AIO_PIN_UART_RX": "4"
+    "AIO_PIN_UART_RX": "4",
+    "AIO_THRESHOLDS_PYROMAT": "5,5,5,5,5,20,0,10,0,100,5,5,5,0",
+    "AIO_PIN_CAN_TX": "5",
+    "AIO_PIN_CAN_RX": "6"
   },
   // Tests need `std`, so don't build them for the chip.
   "rust-analyzer.cargo.allTargets": false,

@@ -9,7 +9,7 @@ pub mod ds18b20;
 #[cfg(feature = "source-eder")]
 pub mod eder;
 #[cfg(feature = "source-pyromat")]
-mod pyromat;
+pub mod pyromat;
 
 use embassy_executor::Spawner;
 
@@ -23,6 +23,9 @@ pub struct Hardware {
     /// The UART from the Eder, receive only.
     #[cfg(feature = "source-eder")]
     pub uart: esp_hal::uart::UartRx<'static, esp_hal::Async>,
+    /// The Pyromat's CAN bus, listen-only.
+    #[cfg(feature = "source-pyromat")]
+    pub can: esp_hal::twai::Twai<'static, esp_hal::Async>,
 }
 
 /// Spawns the task of each source the node runs.
@@ -39,5 +42,5 @@ pub fn spawn_all(spawner: Spawner, hardware: Hardware) {
     #[cfg(feature = "source-eder")]
     spawner.spawn(eder::task(hardware.uart).unwrap());
     #[cfg(feature = "source-pyromat")]
-    spawner.spawn(pyromat::task().unwrap());
+    spawner.spawn(pyromat::task(hardware.can).unwrap());
 }
