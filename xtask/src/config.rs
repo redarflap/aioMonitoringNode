@@ -25,6 +25,10 @@ pub struct Board {
     pub lora: LoraPins,
     /// Boards that can't measure their battery leave it out.
     pub battery: Option<BatteryPins>,
+    /// The GPIO of each 1-Wire bus, for example `onewire = [3, 4]`. Each bus
+    /// needs a 4.7 kΩ pull-up to 3.3 V. Boards without 1-Wire leave it out.
+    #[serde(default)]
+    pub onewire: Vec<u8>,
 }
 
 impl Board {
@@ -37,6 +41,9 @@ impl Board {
         }
         if let Some(battery) = &self.battery {
             pins.push(("battery.adc".to_string(), battery.adc));
+        }
+        for (bus, &gpio) in self.onewire.iter().enumerate() {
+            pins.push((format!("onewire.{bus}"), gpio));
         }
         pins
     }
@@ -252,8 +259,9 @@ impl Source {
     }
 }
 
-/// The parameters of a source. Each source gets its own parameters when it
-/// gets ported; for now every source only takes `thresholds`.
+/// The parameters of a source. Every source takes `thresholds`; the others
+/// belong to one source each, and `validate.rs` checks which source uses
+/// which.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceParams {
@@ -262,6 +270,9 @@ pub struct SourceParams {
     /// out keep their default.
     #[serde(default)]
     pub thresholds: BTreeMap<String, u32>,
+    /// ds18b20 only, and required there: the most sensors the boot search
+    /// keeps per 1-Wire bus. It fixes the longest packet the node can send.
+    pub max_per_bus: Option<u8>,
 }
 
 /// Reads `boards.toml`. Returns board name -> board, sorted by name.
@@ -373,6 +384,44 @@ mod tests {
         // ds18b20 has no fixed fields, only its group's `temp`.
         assert_eq!(keys(Source::Ds18b20), ["temp"]);
         assert!(keys(Source::Eder).is_empty());
+    }
+
+    #[test]
+    fn max_per_bus() {
+        let ds18b20 = node("sources.ds18b20 = { max_per_bus = 3 }").unwrap();
+        assert_eq!(ds18b20.sources[&Source::Ds18b20].max_per_bus, Some(3));
+        let battery = node("sources.battery = {}").unwrap();
+        assert_eq!(battery.sources[&Source::Battery].max_per_bus, None);
+    }
+
+    #[test]
+    fn onewire_pins_are_optional() {
+        let lora = "lora = { sck = 6, mosi = 7, miso = 2, cs = 18, rst = 19 }";
+        let board = |onewire: &str| -> Board {
+            toml::from_str(&format!(
+                "chip = \"esp32c6\"\nradio = \"sx127x\"\n{lora}\n{onewire}"
+            ))
+            .unwrap()
+        };
+        assert!(board("").onewire.is_empty());
+        let names: Vec<(String, u8)> = board("onewire = [3, 4]")
+            .pins()
+            .into_iter()
+            .filter(|(name, _)| name.starts_with("onewire"))
+            .collect();
+        assert_eq!(
+            names,
+            [("onewire.0".to_string(), 3), ("onewire.1".to_string(), 4)]
+        );
+    }
+
+    #[test]
+    fn at_most_one_source_has_a_group() {
+        // A group runs to the end of the packet, so a node can run only one
+        // source with a group. While only one source has a group, no node
+        // can break that. If this fails, add a rule for it to validate.rs.
+        let with_group = Source::ALL.iter().filter(|s| s.group().is_some()).count();
+        assert_eq!(with_group, 1);
     }
 
     #[test]

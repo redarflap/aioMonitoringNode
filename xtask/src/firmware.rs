@@ -121,6 +121,9 @@ fn node_env(node: &Node) -> BTreeMap<String, String> {
     .map(|(var, value)| (var.to_string(), value))
     .collect();
     for (source, params) in &node.sources {
+        if let Some(max) = params.max_per_bus {
+            env.insert("AIO_DS18B20_MAX_PER_BUS".to_string(), max.to_string());
+        }
         let fields = source.threshold_fields();
         // Sources that aren't ported yet have no fields, so nothing to export.
         if !fields.is_empty() {
@@ -151,11 +154,14 @@ fn thresholds(fields: &[Field], overrides: &BTreeMap<String, u32>) -> String {
 /// `firmware/node/src/config.rs`. `lora.sck = 6` becomes `AIO_PIN_LORA_SCK=6`,
 /// `tcxo_mv = 1800` becomes `AIO_TCXO_MV=1800`, `battery.divider = 2.0` becomes
 /// `AIO_BATTERY_DIVIDER_PERMILLE=2000`, so the firmware only does integer math.
+/// The 1-Wire buses become one list, `onewire = [3, 4]` `AIO_PIN_ONEWIRE=3,4`.
 /// What the board doesn't have (like `busy` on an SX127x board) isn't exported.
 fn board_env(board: &Board) -> BTreeMap<String, String> {
     let mut env: BTreeMap<String, String> = board
         .pins()
         .into_iter()
+        // Exported below, as one list.
+        .filter(|(name, _)| !name.starts_with("onewire."))
         .map(|(name, gpio)| {
             let var = format!("AIO_PIN_{}", name.replace('.', "_").to_uppercase());
             (var, gpio.to_string())
@@ -163,6 +169,10 @@ fn board_env(board: &Board) -> BTreeMap<String, String> {
         .collect();
     if let Some(mv) = board.tcxo_mv {
         env.insert("AIO_TCXO_MV".to_string(), mv.to_string());
+    }
+    if !board.onewire.is_empty() {
+        let pins: Vec<String> = board.onewire.iter().map(u8::to_string).collect();
+        env.insert("AIO_PIN_ONEWIRE".to_string(), pins.join(","));
     }
     if let Some(battery) = &board.battery {
         let permille = (battery.divider * 1000.0).round() as u32;
@@ -317,6 +327,22 @@ mod tests {
     }
 
     #[test]
+    fn onewire_pins_become_one_list() {
+        let board: Board = toml::from_str(
+            r#"
+            chip = "esp32c6"
+            radio = "sx127x"
+            lora = { sck = 6, mosi = 7, miso = 2, cs = 18, rst = 19 }
+            onewire = [3, 4]
+            "#,
+        )
+        .unwrap();
+        let env = board_env(&board);
+        assert_eq!(env["AIO_PIN_ONEWIRE"], "3,4");
+        assert!(!env.keys().any(|var| var.starts_with("AIO_PIN_ONEWIRE_")));
+    }
+
+    #[test]
     fn tcxo_becomes_env_var() {
         let board: Board = toml::from_str(
             r#"
@@ -366,10 +392,20 @@ sources.eder = {}",
     #[test]
     fn group_thresholds_become_env_vars() {
         // ds18b20 has no fixed fields; `temp` of its group has default 7.
-        let env = node_env(&node("sources.ds18b20 = {}"));
+        let env = node_env(&node("sources.ds18b20 = { max_per_bus = 3 }"));
         assert_eq!(env["AIO_THRESHOLDS_DS18B20"], "7");
-        let env = node_env(&node("sources.ds18b20 = { thresholds = { temp = 2 } }"));
+        let env = node_env(&node(
+            "sources.ds18b20 = { max_per_bus = 3, thresholds = { temp = 2 } }",
+        ));
         assert_eq!(env["AIO_THRESHOLDS_DS18B20"], "2");
+    }
+
+    #[test]
+    fn max_per_bus_becomes_env_var() {
+        let env = node_env(&node("sources.ds18b20 = { max_per_bus = 3 }"));
+        assert_eq!(env["AIO_DS18B20_MAX_PER_BUS"], "3");
+        let env = node_env(&node("sources.battery = {}"));
+        assert!(!env.contains_key("AIO_DS18B20_MAX_PER_BUS"));
     }
 
     /// A `u8` field with the given key and default threshold.

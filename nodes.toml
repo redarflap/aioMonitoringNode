@@ -2,7 +2,8 @@
 # A node sends when a field changes by more than its threshold, but not more often than
 # `min_interval`, and at least every `heartbeat` (both in s, 1 <= min_interval <= heartbeat).
 # `sources.<name> = {}` turns a source on; every node needs at least one.
-# Its parameters go inside the braces once it's ported.
+# Its parameters go inside the braces, for example `sources.ds18b20 = { max_per_bus = 3 }`:
+# the most DS18B20s kept per 1-Wire bus (required; it fixes the longest packet).
 # Threshold overrides go there too, in wire units, for example
 # `sources.battery = { thresholds = { voltage = 2 } }` (more than 2 steps of 20 mV).
 # Fields left out keep their default from crates/proto; a default can be "none" (never sends).

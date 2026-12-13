@@ -3,6 +3,7 @@
 mod config;
 mod firmware;
 mod mqtt;
+mod packet;
 mod schemas;
 mod validate;
 
@@ -121,6 +122,9 @@ fn check() -> Result<(), String> {
                 battery.adc, battery.divider
             );
         }
+        if !board.onewire.is_empty() {
+            println!("    onewire: {:?}", board.onewire);
+        }
     }
 
     println!("nodes.toml: {} nodes", nodes.nodes.len());
@@ -136,6 +140,15 @@ fn check() -> Result<(), String> {
         );
         let sources: Vec<_> = node.sources.keys().collect();
         println!("    sources: {sources:?}");
+        // `validate::run` below reports a missing board.
+        if let Some(board) = boards.get(&node.board) {
+            let bytes = packet::worst_case_bytes(node, board);
+            println!(
+                "    worst case: {bytes} bytes, {:.1} ms on air, {:.2} % duty cycle at min_interval",
+                packet::airtime_ms(bytes),
+                packet::duty_cycle_percent(bytes, node.min_interval)
+            );
+        }
     }
     if nodes.devices.is_empty() {
         println!("  devices: none, so each node is one HA device");

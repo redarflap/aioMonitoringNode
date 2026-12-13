@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 
 use crate::config::{Board, Chip, NodesFile, Radio, Source};
+use crate::packet;
 
 /// Runs every rule and prints what they find. Warnings are only printed, errors fail the check.
 pub fn run(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Result<(), String> {
@@ -19,6 +20,9 @@ pub fn run(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Result<(), St
     errors.extend(has_sources(nodes));
     errors.extend(sources_have_pins(boards, nodes));
     errors.extend(thresholds_are_fields(nodes));
+    errors.extend(max_per_bus_only_on_ds18b20(nodes));
+    errors.extend(packet_fits(boards, nodes));
+    warnings.extend(duty_cycle(boards, nodes));
     errors.extend(intervals_in_order(nodes));
     errors.extend(device_keys_valid(nodes));
     errors.extend(devices_have_sources(nodes));
@@ -123,8 +127,9 @@ fn sources_have_pins(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Vec
             // The pin group the source needs, and whether the board has it.
             let (group, found) = match source {
                 Source::Battery => ("battery", board.battery.is_some()),
+                Source::Ds18b20 => ("onewire", !board.onewire.is_empty()),
                 // Not ported yet, so they have no pins yet.
-                Source::Ds18b20 | Source::Eder | Source::Pyromat => continue,
+                Source::Eder | Source::Pyromat => continue,
             };
             if !found {
                 errors.push(format!(
@@ -163,6 +168,75 @@ fn thresholds_are_fields(nodes: &NodesFile) -> Vec<String> {
         }
     }
     errors
+}
+
+/// `max_per_bus` is set on every ds18b20 source, at least 1, and on no other
+/// source.
+fn max_per_bus_only_on_ds18b20(nodes: &NodesFile) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (name, node) in &nodes.nodes {
+        for (source, params) in &node.sources {
+            match (source, params.max_per_bus) {
+                (Source::Ds18b20, None) => errors.push(format!(
+                    "node `{name}`: source `ds18b20` needs `max_per_bus`, the most sensors \
+                     per 1-Wire bus, for example `sources.ds18b20 = {{ max_per_bus = 3 }}`"
+                )),
+                (Source::Ds18b20, Some(0)) => errors.push(format!(
+                    "node `{name}`: ds18b20 max_per_bus = 0, but it must be at least 1"
+                )),
+                (Source::Ds18b20, Some(_)) | (_, None) => {}
+                (_, Some(_)) => errors.push(format!(
+                    "node `{name}`: source `{}` takes no `max_per_bus`; only ds18b20 does",
+                    source.name()
+                )),
+            }
+        }
+    }
+    errors
+}
+
+/// The longest packet the node can send fits into one LoRa packet: packets
+/// are never split.
+fn packet_fits(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (name, node) in &nodes.nodes {
+        // `boards_exist` already reports a missing board.
+        let Some(board) = boards.get(&node.board) else {
+            continue;
+        };
+        let bytes = packet::worst_case_bytes(node, board);
+        if bytes > packet::MAX_BYTES {
+            errors.push(format!(
+                "node `{name}`: its packet can reach {bytes} bytes, but LoRa carries at most {}; \
+                 lower ds18b20's max_per_bus",
+                packet::MAX_BYTES
+            ));
+        }
+    }
+    errors
+}
+
+/// Returns warnings: the longest packet, sent every `min_interval`, stays
+/// within the band's 1 % duty cycle. It's only a warning, because a node
+/// sends that often only while its values keep changing.
+fn duty_cycle(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Vec<String> {
+    let mut warnings = Vec::new();
+    for (name, node) in &nodes.nodes {
+        let Some(board) = boards.get(&node.board) else {
+            continue;
+        };
+        let bytes = packet::worst_case_bytes(node, board);
+        let percent = packet::duty_cycle_percent(bytes, node.min_interval);
+        if percent > 1.0 {
+            warnings.push(format!(
+                "node `{name}`: a {bytes}-byte packet ({:.1} ms on air) every min_interval = {} s \
+                 is {percent:.2} % airtime, above the band's 1 % duty cycle",
+                packet::airtime_ms(bytes),
+                node.min_interval
+            ));
+        }
+    }
+    warnings
 }
 
 /// `1 <= min_interval <= heartbeat`. With 0 the node could send in a loop,
@@ -555,6 +629,121 @@ mod tests {
                 "node `bad`: source `battery` has no field `foo`; its fields are: voltage",
                 "node `group-key`: source `ds18b20` has no field `sensor_id`; its fields are: temp",
                 "node `unported`: source `eder` has no field `pressure`; it has no fields yet",
+            ]
+        );
+    }
+
+    #[test]
+    fn ds18b20_needs_onewire_pins() {
+        let boards: BTreeMap<String, Board> = toml::from_str(
+            r#"
+            [with-onewire]
+            chip = "esp32c6"
+            radio = "sx127x"
+            lora = { sck = 16, mosi = 17, miso = 18, cs = 19, rst = 20 }
+            onewire = [3]
+
+            [without-onewire]
+            chip = "esp32c6"
+            radio = "sx127x"
+            lora = { sck = 16, mosi = 17, miso = 18, cs = 19, rst = 20 }
+            "#,
+        )
+        .unwrap();
+        let nodes = nodes(
+            r#"
+            reserved_node_ids = []
+            nodes.good = { board = "with-onewire", node_id = 100, power = "always-on", heartbeat = 60, min_interval = 10, sources.ds18b20 = { max_per_bus = 3 } }
+            nodes.bad = { board = "without-onewire", node_id = 101, power = "always-on", heartbeat = 60, min_interval = 10, sources.ds18b20 = { max_per_bus = 3 } }
+            "#,
+        );
+        assert_eq!(
+            sources_have_pins(&boards, &nodes),
+            [
+                "node `bad`: source `ds18b20` needs `onewire` pins, but board `without-onewire` has none"
+            ]
+        );
+    }
+
+    #[test]
+    fn max_per_bus_on_ds18b20_only() {
+        let nodes = nodes(
+            r#"
+            reserved_node_ids = []
+            nodes.good = { board = "c6-dev", node_id = 100, power = "always-on", heartbeat = 60, min_interval = 10, sources.ds18b20 = { max_per_bus = 1 }, sources.battery = {} }
+            nodes.missing = { board = "c6-dev", node_id = 101, power = "always-on", heartbeat = 60, min_interval = 10, sources.ds18b20 = {} }
+            nodes.zero = { board = "c6-dev", node_id = 102, power = "always-on", heartbeat = 60, min_interval = 10, sources.ds18b20 = { max_per_bus = 0 } }
+            nodes.wrong = { board = "c6-dev", node_id = 103, power = "always-on", heartbeat = 60, min_interval = 10, sources.battery = { max_per_bus = 3 } }
+            "#,
+        );
+        assert_eq!(
+            max_per_bus_only_on_ds18b20(&nodes),
+            [
+                "node `missing`: source `ds18b20` needs `max_per_bus`, the most sensors \
+                 per 1-Wire bus, for example `sources.ds18b20 = { max_per_bus = 3 }`",
+                "node `wrong`: source `battery` takes no `max_per_bus`; only ds18b20 does",
+                "node `zero`: ds18b20 max_per_bus = 0, but it must be at least 1",
+            ]
+        );
+    }
+
+    /// A board `b` with `buses` 1-Wire buses and a battery, and one node `n`
+    /// on it with battery, ds18b20 and these values.
+    fn sized(
+        buses: usize,
+        max_per_bus: u8,
+        min_interval: u32,
+    ) -> (BTreeMap<String, Board>, NodesFile) {
+        let onewire: Vec<String> = (0..buses).map(|bus| bus.to_string()).collect();
+        let boards = toml::from_str(&format!(
+            r#"
+            [b]
+            chip = "esp32c6"
+            radio = "sx127x"
+            lora = {{ sck = 20, mosi = 19, miso = 18, cs = 21, rst = 22 }}
+            battery = {{ adc = 7, divider = 2.0 }}
+            onewire = [{}]
+            "#,
+            onewire.join(", ")
+        ))
+        .unwrap();
+        let nodes = nodes(&format!(
+            r#"
+            reserved_node_ids = []
+            nodes.n = {{ board = "b", node_id = 100, power = "always-on", heartbeat = 600, min_interval = {min_interval}, sources.battery = {{}}, sources.ds18b20 = {{ max_per_bus = {max_per_bus} }} }}
+            "#
+        ));
+        (boards, nodes)
+    }
+
+    #[test]
+    fn packet_must_fit() {
+        // 1 + 2 (battery) + 1 + 4 × 15 × 4 = 244 bytes.
+        let (boards, nodes) = sized(4, 15, 60);
+        assert!(packet_fits(&boards, &nodes).is_empty());
+        // 1 + 2 + 1 + 4 × 16 × 4 = 260 bytes.
+        let (boards, nodes) = sized(4, 16, 60);
+        assert_eq!(
+            packet_fits(&boards, &nodes),
+            [
+                "node `n`: its packet can reach 260 bytes, but LoRa carries at most 255; \
+                 lower ds18b20's max_per_bus"
+            ]
+        );
+    }
+
+    #[test]
+    fn duty_cycle_above_1_percent_is_a_warning() {
+        // 1 + 2 + 1 + 4 × 3 × 4 = 52 bytes take 102.7 ms: 0.93 % every 11 s.
+        let (boards, nodes) = sized(4, 3, 11);
+        assert!(duty_cycle(&boards, &nodes).is_empty());
+        // 1.03 % every 10 s.
+        let (boards, nodes) = sized(4, 3, 10);
+        assert_eq!(
+            duty_cycle(&boards, &nodes),
+            [
+                "node `n`: a 52-byte packet (102.7 ms on air) every min_interval = 10 s \
+                 is 1.03 % airtime, above the band's 1 % duty cycle"
             ]
         );
     }
