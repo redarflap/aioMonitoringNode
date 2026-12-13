@@ -125,6 +125,12 @@ fn check() -> Result<(), String> {
         if !board.onewire.is_empty() {
             println!("    onewire: {:?}", board.onewire);
         }
+        if let Some(uart) = &board.uart {
+            println!("    uart: rx={}", uart.rx);
+        }
+        if let Some(can) = &board.can {
+            println!("    can: tx={} rx={}", can.tx, can.rx);
+        }
     }
 
     println!("nodes.toml: {} nodes", nodes.nodes.len());

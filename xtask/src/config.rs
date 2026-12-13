@@ -29,6 +29,13 @@ pub struct Board {
     /// needs a 4.7 kΩ pull-up to 3.3 V. Boards without 1-Wire leave it out.
     #[serde(default)]
     pub onewire: Vec<u8>,
+    /// A UART the node only listens on, for example to the Eder. Boards
+    /// without one leave it out.
+    pub uart: Option<UartPins>,
+    /// A CAN bus through a transceiver, for example the Pyromat's. The node
+    /// only listens, but the TWAI driver still takes a TX pin, which stays
+    /// recessive. Boards without one leave it out.
+    pub can: Option<CanPins>,
 }
 
 impl Board {
@@ -44,6 +51,13 @@ impl Board {
         }
         for (bus, &gpio) in self.onewire.iter().enumerate() {
             pins.push((format!("onewire.{bus}"), gpio));
+        }
+        if let Some(uart) = &self.uart {
+            pins.push(("uart.rx".to_string(), uart.rx));
+        }
+        if let Some(can) = &self.can {
+            pins.push(("can.tx".to_string(), can.tx));
+            pins.push(("can.rx".to_string(), can.rx));
         }
         pins
     }
@@ -97,6 +111,21 @@ impl LoraPins {
         }
         pins
     }
+}
+
+/// The receive pin of a UART. The node never sends on it.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UartPins {
+    pub rx: u8,
+}
+
+/// The pins to a CAN transceiver.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CanPins {
+    pub tx: u8,
+    pub rx: u8,
 }
 
 /// The battery's voltage divider and the pin that reads it.
@@ -226,7 +255,8 @@ impl Source {
         match self {
             Source::Ds18b20 => Some(<proto::Ds18b20>::KIND),
             Source::Battery => Some(proto::Battery::KIND),
-            Source::Eder | Source::Pyromat => None,
+            Source::Eder => Some(proto::Eder::KIND),
+            Source::Pyromat => Some(proto::Pyromat::KIND),
         }
     }
 
@@ -236,8 +266,8 @@ impl Source {
         match self {
             Source::Ds18b20 => <proto::Ds18b20>::FIELDS,
             Source::Battery => proto::Battery::FIELDS,
-            // Not ported yet, so they have no section yet.
-            Source::Eder | Source::Pyromat => &[],
+            Source::Eder => proto::Eder::FIELDS,
+            Source::Pyromat => proto::Pyromat::FIELDS,
         }
     }
 
@@ -246,7 +276,17 @@ impl Source {
         match self {
             Source::Ds18b20 => <proto::Ds18b20>::GROUP,
             Source::Battery => proto::Battery::GROUP,
-            Source::Eder | Source::Pyromat => None,
+            Source::Eder => proto::Eder::GROUP,
+            Source::Pyromat => proto::Pyromat::GROUP,
+        }
+    }
+
+    /// Whether the source waits for data that its device sends on its own,
+    /// so the node must stay awake: `always-on` only.
+    pub fn listens(&self) -> bool {
+        match self {
+            Source::Ds18b20 | Source::Battery => false,
+            Source::Eder | Source::Pyromat => true,
         }
     }
 
@@ -383,7 +423,9 @@ mod tests {
         assert_eq!(keys(Source::Battery), ["voltage"]);
         // ds18b20 has no fixed fields, only its group's `temp`.
         assert_eq!(keys(Source::Ds18b20), ["temp"]);
-        assert!(keys(Source::Eder).is_empty());
+        // A bit field takes one threshold for all its flags.
+        assert_eq!(keys(Source::Eder)[..2], ["flags", "refill_mode"]);
+        assert_eq!(keys(Source::Pyromat).len(), 14);
     }
 
     #[test]
@@ -413,6 +455,36 @@ mod tests {
             names,
             [("onewire.0".to_string(), 3), ("onewire.1".to_string(), 4)]
         );
+    }
+
+    #[test]
+    fn uart_and_can_pins() {
+        let lora = "lora = { sck = 6, mosi = 7, miso = 2, cs = 18, rst = 19 }";
+        let board: Board = toml::from_str(&format!(
+            "chip = \"esp32s3\"\nradio = \"sx127x\"\n{lora}\n\
+             uart = {{ rx = 17 }}\ncan = {{ tx = 42, rx = 41 }}"
+        ))
+        .unwrap();
+        let pins: Vec<(String, u8)> = board
+            .pins()
+            .into_iter()
+            .filter(|(name, _)| !name.starts_with("lora"))
+            .collect();
+        assert_eq!(
+            pins,
+            [
+                ("uart.rx".to_string(), 17),
+                ("can.tx".to_string(), 42),
+                ("can.rx".to_string(), 41),
+            ]
+        );
+        // The node never sends on the UART, so it takes no TX pin.
+        let error = toml::from_str::<Board>(&format!(
+            "chip = \"esp32s3\"\nradio = \"sx127x\"\n{lora}\nuart = {{ rx = 17, tx = 18 }}"
+        ))
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("unknown field `tx`"), "{error}");
     }
 
     #[test]

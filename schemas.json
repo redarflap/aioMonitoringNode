@@ -18,6 +18,273 @@
         ]
       }
     },
+    "2": {
+      "source": "eder",
+      "fields": [
+        {
+          "key": "flags",
+          "type": "u8",
+          "divisor": 1,
+          "bits": [
+            {
+              "key": "warning",
+              "bit": 0,
+              "device_class": "problem"
+            },
+            {
+              "key": "error",
+              "bit": 1,
+              "device_class": "problem"
+            },
+            {
+              "key": "refill",
+              "bit": 2,
+              "device_class": "running"
+            },
+            {
+              "key": "pump1",
+              "bit": 3,
+              "device_class": "running"
+            },
+            {
+              "key": "rapid_degassing",
+              "bit": 5,
+              "device_class": "running"
+            }
+          ]
+        },
+        {
+          "key": "refill_mode",
+          "type": "u8",
+          "divisor": 1
+        },
+        {
+          "key": "degassing_status",
+          "type": "u8",
+          "divisor": 1
+        },
+        {
+          "key": "level",
+          "type": "u8",
+          "divisor": 1,
+          "unit": "%",
+          "state_class": "measurement"
+        },
+        {
+          "key": "refill_start",
+          "type": "u8",
+          "divisor": 1,
+          "unit": "%",
+          "state_class": "measurement"
+        },
+        {
+          "key": "refill_stop",
+          "type": "u8",
+          "divisor": 1,
+          "unit": "%",
+          "state_class": "measurement"
+        },
+        {
+          "key": "pressure",
+          "type": "i16",
+          "divisor": 100,
+          "unit": "bar",
+          "device_class": "pressure",
+          "state_class": "measurement"
+        },
+        {
+          "key": "pressure_target_min",
+          "type": "i16",
+          "divisor": 100,
+          "unit": "bar",
+          "device_class": "pressure",
+          "state_class": "measurement"
+        },
+        {
+          "key": "pressure_target_max",
+          "type": "i16",
+          "divisor": 100,
+          "unit": "bar",
+          "device_class": "pressure",
+          "state_class": "measurement"
+        },
+        {
+          "key": "pump1_speed",
+          "type": "i16",
+          "divisor": 100,
+          "unit": "%",
+          "state_class": "measurement"
+        },
+        {
+          "key": "temperature",
+          "type": "i16",
+          "divisor": 10,
+          "unit": "°C",
+          "device_class": "temperature",
+          "state_class": "measurement"
+        },
+        {
+          "key": "pressure_bottom",
+          "type": "i16",
+          "divisor": 1,
+          "unit": "mbar",
+          "device_class": "pressure",
+          "state_class": "measurement"
+        },
+        {
+          "key": "pressure_top",
+          "type": "i16",
+          "divisor": 1,
+          "unit": "mbar",
+          "device_class": "pressure",
+          "state_class": "measurement"
+        },
+        {
+          "key": "pcb_temperature",
+          "type": "i16",
+          "divisor": 100,
+          "unit": "°C",
+          "device_class": "temperature",
+          "state_class": "measurement"
+        },
+        {
+          "key": "refill_rest",
+          "type": "i16",
+          "divisor": 1,
+          "unit": "L",
+          "device_class": "volume_storage",
+          "state_class": "measurement"
+        },
+        {
+          "key": "pump1_seconds",
+          "type": "u32",
+          "divisor": 1,
+          "unit": "s",
+          "device_class": "duration",
+          "state_class": "total_increasing"
+        },
+        {
+          "key": "refill_total",
+          "type": "u32",
+          "divisor": 1,
+          "unit": "L",
+          "device_class": "water",
+          "state_class": "total_increasing"
+        },
+        {
+          "key": "degassing_seconds",
+          "type": "u32",
+          "divisor": 1,
+          "unit": "s",
+          "device_class": "duration",
+          "state_class": "total_increasing"
+        }
+      ]
+    },
+    "3": {
+      "source": "pyromat",
+      "fields": [
+        {
+          "key": "temp_system",
+          "type": "i16",
+          "divisor": 10,
+          "unit": "°C",
+          "device_class": "temperature",
+          "state_class": "measurement"
+        },
+        {
+          "key": "temp_return",
+          "type": "i16",
+          "divisor": 10,
+          "unit": "°C",
+          "device_class": "temperature",
+          "state_class": "measurement"
+        },
+        {
+          "key": "temp_buffer_top",
+          "type": "i16",
+          "divisor": 10,
+          "unit": "°C",
+          "device_class": "temperature",
+          "state_class": "measurement"
+        },
+        {
+          "key": "temp_buffer_middle",
+          "type": "i16",
+          "divisor": 10,
+          "unit": "°C",
+          "device_class": "temperature",
+          "state_class": "measurement"
+        },
+        {
+          "key": "temp_buffer_bottom",
+          "type": "i16",
+          "divisor": 10,
+          "unit": "°C",
+          "device_class": "temperature",
+          "state_class": "measurement"
+        },
+        {
+          "key": "temp_exhaust",
+          "type": "i16",
+          "divisor": 10,
+          "unit": "°C",
+          "device_class": "temperature",
+          "state_class": "measurement"
+        },
+        {
+          "key": "temp_system_target",
+          "type": "i16",
+          "divisor": 10,
+          "unit": "°C",
+          "device_class": "temperature"
+        },
+        {
+          "key": "rest_o2",
+          "type": "i16",
+          "divisor": 10,
+          "unit": "%",
+          "state_class": "measurement"
+        },
+        {
+          "key": "rest_o2_target",
+          "type": "i16",
+          "divisor": 10,
+          "unit": "%"
+        },
+        {
+          "key": "fan_rpm",
+          "type": "u16",
+          "divisor": 1,
+          "unit": "rpm",
+          "state_class": "measurement"
+        },
+        {
+          "key": "air_primary",
+          "type": "u16",
+          "divisor": 1,
+          "state_class": "measurement"
+        },
+        {
+          "key": "air_secondary",
+          "type": "u16",
+          "divisor": 1,
+          "state_class": "measurement"
+        },
+        {
+          "key": "valve_return_mixing",
+          "type": "i16",
+          "divisor": 1,
+          "state_class": "measurement"
+        },
+        {
+          "key": "valve_buffer",
+          "type": "u16",
+          "divisor": 1,
+          "state_class": "measurement"
+        }
+      ]
+    },
     "4": {
       "source": "battery",
       "fields": [
@@ -33,6 +300,20 @@
     }
   },
   "nodes": {
+    "3": {
+      "name": "eder-gateway",
+      "heartbeat": 300,
+      "sources": [
+        "eder"
+      ]
+    },
+    "4": {
+      "name": "pyromat-gateway",
+      "heartbeat": 300,
+      "sources": [
+        "pyromat"
+      ]
+    },
     "100": {
       "name": "dev-c6",
       "heartbeat": 60,

@@ -31,6 +31,7 @@ fn max_entries(source: Source, params: &SourceParams, board: &Board) -> usize {
     match source {
         // One entry per sensor the boot search keeps.
         Source::Ds18b20 => board.onewire.len() * usize::from(params.max_per_bus.unwrap_or(0)),
+        // No repeated group.
         Source::Battery | Source::Eder | Source::Pyromat => 0,
     }
 }
@@ -131,8 +132,12 @@ mod tests {
         );
         assert_eq!(worst_case_bytes(&node, &board), 3 + 1 + 24);
 
-        // eder isn't ported yet, so it adds nothing.
+        // + eder kind + 36 bytes.
         let (node, board) = node_on_board(0, "sources.battery = {}\nsources.eder = {}");
-        assert_eq!(worst_case_bytes(&node, &board), 3);
+        assert_eq!(worst_case_bytes(&node, &board), 3 + 1 + 36);
+
+        // node ID + pyromat kind + 28 bytes.
+        let (node, board) = node_on_board(0, "sources.pyromat = {}");
+        assert_eq!(worst_case_bytes(&node, &board), 1 + 1 + 28);
     }
 }
