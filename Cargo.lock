@@ -1393,6 +1393,7 @@ dependencies = [
  "onewire",
  "policy",
  "proto",
+ "pyromat",
  "static_cell",
 ]
 

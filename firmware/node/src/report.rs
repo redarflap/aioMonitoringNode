@@ -100,6 +100,8 @@ struct Snapshot {
     battery: proto::Battery,
     #[cfg(feature = "source-eder")]
     eder: proto::Eder,
+    #[cfg(feature = "source-pyromat")]
+    pyromat: proto::Pyromat,
     #[cfg(feature = "source-ds18b20")]
     ds18b20: crate::sources::ds18b20::Section,
 }
@@ -113,6 +115,8 @@ impl Snapshot {
             battery: crate::sources::battery::LATEST.lock(core::cell::Cell::get),
             #[cfg(feature = "source-eder")]
             eder: crate::sources::eder::LATEST.lock(core::cell::Cell::get)?,
+            #[cfg(feature = "source-pyromat")]
+            pyromat: crate::sources::pyromat::LATEST.lock(core::cell::Cell::get)?,
             #[cfg(feature = "source-ds18b20")]
             ds18b20: crate::sources::ds18b20::LATEST.lock(|latest| latest.borrow().clone())?,
         })
@@ -133,6 +137,13 @@ impl Snapshot {
         }
         #[cfg(feature = "source-eder")]
         if self.eder.changed(&last.eder, &config::EDER_THRESHOLDS) {
+            return true;
+        }
+        #[cfg(feature = "source-pyromat")]
+        if self
+            .pyromat
+            .changed(&last.pyromat, &config::PYROMAT_THRESHOLDS)
+        {
             return true;
         }
         #[cfg(feature = "source-ds18b20")]
@@ -157,6 +168,8 @@ impl Snapshot {
         push(&mut packet, &self.battery);
         #[cfg(feature = "source-eder")]
         push(&mut packet, &self.eder);
+        #[cfg(feature = "source-pyromat")]
+        push(&mut packet, &self.pyromat);
         #[cfg(feature = "source-ds18b20")]
         push(&mut packet, &self.ds18b20);
         packet
