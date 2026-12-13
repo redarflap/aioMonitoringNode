@@ -20,6 +20,9 @@ pub fn run(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Result<(), St
     errors.extend(has_sources(nodes));
     errors.extend(sources_have_pins(boards, nodes));
     errors.extend(listening_sources_always_on(nodes));
+    errors.extend(deep_sleep_needs_ds18b20(nodes));
+    errors.extend(no_battery_thresholds_in_deep_sleep(nodes));
+    errors.extend(deep_sleep_onewire_on_lp_pins(boards, nodes));
     errors.extend(thresholds_are_fields(nodes));
     errors.extend(max_per_bus_only_on_ds18b20(nodes));
     errors.extend(packet_fits(boards, nodes));
@@ -158,6 +161,75 @@ fn listening_sources_always_on(nodes: &NodesFile) -> Vec<String> {
                  so it needs power = \"always-on\"",
                 source.name()
             ));
+        }
+    }
+    errors
+}
+
+/// A `deep-sleep` node runs `ds18b20`: its coprocessor polls the sensors and
+/// is what wakes the node.
+fn deep_sleep_needs_ds18b20(nodes: &NodesFile) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (name, node) in &nodes.nodes {
+        if matches!(node.power, Power::DeepSleep) && !node.sources.contains_key(&Source::Ds18b20) {
+            errors.push(format!(
+                "node `{name}`: power = \"deep-sleep\" needs source `ds18b20`, because its \
+                 coprocessor is what wakes the node; add it or use power = \"always-on\""
+            ));
+        }
+    }
+    errors
+}
+
+/// A `deep-sleep` node sets no battery thresholds: it reads the battery only
+/// when it's awake to send, so the battery can't trigger a packet.
+fn no_battery_thresholds_in_deep_sleep(nodes: &NodesFile) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (name, node) in &nodes.nodes {
+        if !matches!(node.power, Power::DeepSleep) {
+            continue;
+        }
+        let Some(battery) = node.sources.get(&Source::Battery) else {
+            continue;
+        };
+        if !battery.thresholds.is_empty() {
+            errors.push(format!(
+                "node `{name}`: a deep-sleep node reads the battery only when it's awake to send, \
+                 so battery thresholds can't trigger a packet; remove them"
+            ));
+        }
+    }
+    errors
+}
+
+/// On a `deep-sleep` node, the coprocessor polls the DS18B20s, so every 1-Wire
+/// pin of its board must be one the coprocessor can drive.
+fn deep_sleep_onewire_on_lp_pins(
+    boards: &BTreeMap<String, Board>,
+    nodes: &NodesFile,
+) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (name, node) in &nodes.nodes {
+        if !matches!(node.power, Power::DeepSleep) || !node.sources.contains_key(&Source::Ds18b20) {
+            continue;
+        }
+        // `boards_exist` already reports a missing board.
+        let Some(board) = boards.get(&node.board) else {
+            continue;
+        };
+        let lp = board.chip.lp_pins();
+        for (bus, &gpio) in board.onewire.iter().enumerate() {
+            if !lp.contains(&gpio) {
+                errors.push(format!(
+                    "node `{name}`: onewire.{bus} of board `{}` is GPIO {gpio}, but on a \
+                     deep-sleep node the coprocessor drives the 1-Wire buses, and on the {:?} \
+                     it reaches only GPIO {} to {}",
+                    node.board,
+                    board.chip,
+                    lp.start(),
+                    lp.end()
+                ));
+            }
         }
     }
     errors
@@ -503,6 +575,16 @@ impl Chip {
             Chip::Esp32s3 => 1..=10,
         }
     }
+
+    /// The GPIOs that the coprocessor can drive: the C6 LP core's LP GPIOs,
+    /// the S3 ULP's RTC GPIOs.
+    fn lp_pins(&self) -> RangeInclusive<u8> {
+        match self {
+            Chip::Esp32c6 => 0..=7,
+            // S3 only; delete this arm together with S3 support.
+            Chip::Esp32s3 => 0..=21,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -713,6 +795,85 @@ mod tests {
                  so it needs power = \"always-on\"",
                 "node `sleepy`: source `pyromat` listens for data its device sends on its own, \
                  so it needs power = \"always-on\"",
+            ]
+        );
+    }
+
+    #[test]
+    fn deep_sleep_node_needs_ds18b20() {
+        let nodes = nodes(
+            r#"
+            reserved_node_ids = []
+            nodes.awake = { board = "b", node_id = 100, power = "always-on", heartbeat = 60, min_interval = 10, sources.battery = {} }
+            nodes.sleepy = { board = "b", node_id = 101, power = "deep-sleep", heartbeat = 60, min_interval = 10, sources.battery = {} }
+            nodes.polls = { board = "b", node_id = 102, power = "deep-sleep", heartbeat = 60, min_interval = 10, sources.battery = {}, sources.ds18b20 = { max_per_bus = 3 } }
+            "#,
+        );
+        assert_eq!(
+            deep_sleep_needs_ds18b20(&nodes),
+            [
+                "node `sleepy`: power = \"deep-sleep\" needs source `ds18b20`, because its \
+                 coprocessor is what wakes the node; add it or use power = \"always-on\""
+            ]
+        );
+    }
+
+    #[test]
+    fn deep_sleep_node_takes_no_battery_thresholds() {
+        let nodes = nodes(
+            r#"
+            reserved_node_ids = []
+            nodes.awake = { board = "b", node_id = 100, power = "always-on", heartbeat = 60, min_interval = 10, sources.battery = { thresholds = { voltage = 2 } } }
+            nodes.sleepy = { board = "b", node_id = 101, power = "deep-sleep", heartbeat = 60, min_interval = 10, sources.battery = { thresholds = { voltage = 2 } }, sources.ds18b20 = { max_per_bus = 3 } }
+            nodes.plain = { board = "b", node_id = 102, power = "deep-sleep", heartbeat = 60, min_interval = 10, sources.battery = {}, sources.ds18b20 = { max_per_bus = 3, thresholds = { temp = 2 } } }
+            "#,
+        );
+        // Thresholds of ds18b20 still count: the coprocessor applies them.
+        assert_eq!(
+            no_battery_thresholds_in_deep_sleep(&nodes),
+            [
+                "node `sleepy`: a deep-sleep node reads the battery only when it's awake to send, \
+                 so battery thresholds can't trigger a packet; remove them"
+            ]
+        );
+    }
+
+    #[test]
+    fn deep_sleep_onewire_pins_must_be_lp_pins() {
+        let boards: BTreeMap<String, Board> = toml::from_str(
+            r#"
+            [c6]
+            chip = "esp32c6"
+            radio = "sx127x"
+            lora = { sck = 16, mosi = 17, miso = 18, cs = 19, rst = 20 }
+            onewire = [0, 7, 8]
+
+            [s3]
+            chip = "esp32s3"
+            radio = "sx127x"
+            lora = { sck = 36, mosi = 35, miso = 37, cs = 5, rst = 6 }
+            onewire = [21, 38]
+            "#,
+        )
+        .unwrap();
+        let nodes = nodes(
+            r#"
+            reserved_node_ids = []
+            nodes.awake = { board = "c6", node_id = 100, power = "always-on", heartbeat = 60, min_interval = 10, sources.ds18b20 = { max_per_bus = 3 } }
+            nodes.c6-sleep = { board = "c6", node_id = 101, power = "deep-sleep", heartbeat = 60, min_interval = 10, sources.ds18b20 = { max_per_bus = 3 } }
+            nodes.s3-sleep = { board = "s3", node_id = 102, power = "deep-sleep", heartbeat = 60, min_interval = 10, sources.ds18b20 = { max_per_bus = 3 } }
+            "#,
+        );
+        // GPIO 0, 7 (C6) and 21 (S3) are the edges of the ranges, so they pass.
+        assert_eq!(
+            deep_sleep_onewire_on_lp_pins(&boards, &nodes),
+            [
+                "node `c6-sleep`: onewire.2 of board `c6` is GPIO 8, but on a deep-sleep node \
+                 the coprocessor drives the 1-Wire buses, and on the Esp32c6 it reaches only \
+                 GPIO 0 to 7",
+                "node `s3-sleep`: onewire.1 of board `s3` is GPIO 38, but on a deep-sleep node \
+                 the coprocessor drives the 1-Wire buses, and on the Esp32s3 it reaches only \
+                 GPIO 0 to 21",
             ]
         );
     }
