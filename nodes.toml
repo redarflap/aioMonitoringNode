@@ -26,8 +26,8 @@ reserved_node_ids = [0x00, 0x01, 0x02, 0x7C]
 board = "c6-dev"
 node_id = 100
 power = "always-on"
-heartbeat = 60      # s, short for testing
-min_interval = 10   # s
+heartbeat = 60       # s, short for testing
+min_interval = 10    # s
 sources.battery = {}
 sources.ds18b20 = { max_per_bus = 3 }
 
@@ -35,6 +35,6 @@ sources.ds18b20 = { max_per_bus = 3 }
 board = "t3s3"
 node_id = 101
 power = "always-on"
-heartbeat = 60      # s, short for testing
-min_interval = 10   # s
+heartbeat = 60       # s, short for testing
+min_interval = 10    # s
 sources.battery = {}
