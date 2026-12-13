@@ -7,8 +7,10 @@
 use heapless::{CapacityError, Vec};
 
 mod battery;
+mod ds18b20;
 
 pub use battery::Battery;
+pub use ds18b20::{Ds18b20, InsertError, Reading};
 
 /// The most bytes a LoRa packet can carry.
 pub const MAX_PACKET_LEN: usize = 255;
@@ -63,21 +65,39 @@ pub struct Field {
     pub threshold: Option<u32>,
 }
 
+/// A repeated group at the end of a section: entries of a key and some
+/// fields, one after the other until the packet ends. There's no count
+/// field, so a section with a group must be the packet's last, and a node
+/// has at most one such source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Group {
+    /// The name of the key that tells the entries apart, for example
+    /// `sensor_id`. Entries are sorted by it, and each key comes once.
+    pub key: &'static str,
+    /// How the key is stored on the wire. The decoder and HA show it in hex.
+    pub key_ty: Type,
+    /// The fields of each entry, in wire order after the key.
+    pub fields: &'static [Field],
+}
+
 /// The data of one source, as it goes on the wire.
 pub trait Section {
     /// Picks the section's schema. Each source has its own kind, and numbers
     /// are never reused.
     const KIND: u8;
 
-    /// The section's fields, in wire order.
+    /// The section's fixed fields, in wire order.
     const FIELDS: &'static [Field];
+
+    /// The repeated group after `FIELDS`, if the section has one.
+    const GROUP: Option<Group> = None;
 
     /// Appends the section body to `out`. Fails if it doesn't fit.
     fn encode(&self, out: &mut Bytes) -> Result<(), CapacityError>;
 
     /// Whether any field changed since `last` by more than its threshold
     /// (see `policy::changed`). `thresholds` has one entry per field of
-    /// `FIELDS`, in the same order.
+    /// `FIELDS`, then one per field of `GROUP`, in the same order.
     fn changed(&self, last: &Self, thresholds: &[Option<u32>]) -> bool;
 }
 

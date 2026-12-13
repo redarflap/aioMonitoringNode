@@ -151,7 +151,7 @@ Raw LoRa, one-way, no ACKs or retries.
 - `battery` samples every `heartbeat` on its own timer, apart from the report task's heartbeat, so a packet may carry a battery sample up to one `heartbeat` old. Its `voltage` has no threshold: on deep-sleep nodes the HP core reads the battery only once it's awake to send, so it couldn't trigger a packet anyway.
 - `ds18b20` polls every `min_interval`, but the policy above still decides whether a poll gets sent, like the legacy temp stations: legacy `POLL_RATE` → `min_interval`, `MINIMUM_REPORT_PERIOD` → `heartbeat`, `MIN_CHANGE` − 1 → `temp` threshold. Each bus is searched for sensors only at cold boot, to save energy; polls read only the sensors found then. An unplugged sensor is left out until it answers again; a newly added one shows up after a reset.
 
-### Kinds (1–3 proposed; confirm their field types before fixing them)
+### Kinds (2 and 3 proposed; confirm their field types before fixing them)
 
 | kind | source | body |
 |---|---|---|
