@@ -27,7 +27,7 @@ sx127x = []
 # One feature per source. The xtask turns the node's `sources` into these.
 source-battery = []
 source-ds18b20 = ["onewire", "dep:ds18b20"]
-source-eder = []
+source-eder = ["dep:eder"]
 source-pyromat = []
 # The board's 1-Wire buses. Sources on 1-Wire turn it on, so the board needn't
 # know which devices are on the buses.
@@ -68,3 +68,5 @@ heapless = { workspace = true }
 # 1-Wire and the DS18B20 on top of it, only for nodes that use them.
 onewire = { path = "../../crates/onewire", optional = true }
 ds18b20 = { path = "../../crates/ds18b20", optional = true }
+# The Eder's telegrams, only for nodes that read it.
+eder = { path = "../../crates/eder", optional = true }

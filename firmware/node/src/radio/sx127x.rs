@@ -82,6 +82,12 @@ impl ErrorType for Dio0 {
 }
 
 impl Wait for Dio0 {
+    #[allow(
+        clippy::large_stack_frames,
+        reason = "only on the S3 (Xtensa frames are bigger), and clippy counts the SPI \
+        transfer's state as stack, but it lives in the report task's future, which Embassy \
+        keeps in static memory"
+    )]
     async fn wait_for_high(&mut self) -> Result<(), ErrorKind> {
         match self {
             Dio0::Pin(pin) => {

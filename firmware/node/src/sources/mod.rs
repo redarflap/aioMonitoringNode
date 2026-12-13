@@ -7,7 +7,7 @@ pub mod battery;
 #[cfg(feature = "source-ds18b20")]
 pub mod ds18b20;
 #[cfg(feature = "source-eder")]
-mod eder;
+pub mod eder;
 #[cfg(feature = "source-pyromat")]
 mod pyromat;
 
@@ -20,6 +20,9 @@ pub struct Hardware {
     /// The 1-Wire buses, in boards.toml order.
     #[cfg(feature = "onewire")]
     pub onewire: [crate::board::OneWireBus; crate::config::ONEWIRE_BUSES],
+    /// The UART from the Eder, receive only.
+    #[cfg(feature = "source-eder")]
+    pub uart: esp_hal::uart::UartRx<'static, esp_hal::Async>,
 }
 
 /// Spawns the task of each source the node runs.
@@ -34,7 +37,7 @@ pub fn spawn_all(spawner: Spawner, hardware: Hardware) {
     #[cfg(feature = "source-ds18b20")]
     spawner.spawn(ds18b20::task(hardware.onewire).unwrap());
     #[cfg(feature = "source-eder")]
-    spawner.spawn(eder::task().unwrap());
+    spawner.spawn(eder::task(hardware.uart).unwrap());
     #[cfg(feature = "source-pyromat")]
     spawner.spawn(pyromat::task().unwrap());
 }

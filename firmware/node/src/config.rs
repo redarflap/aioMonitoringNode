@@ -4,7 +4,13 @@
 use proto::Battery;
 #[cfg(feature = "source-ds18b20")]
 use proto::Ds18b20;
-#[cfg(any(feature = "source-battery", feature = "source-ds18b20"))]
+#[cfg(feature = "source-eder")]
+use proto::Eder;
+#[cfg(any(
+    feature = "source-battery",
+    feature = "source-ds18b20",
+    feature = "source-eder"
+))]
 use proto::Section;
 
 const fn parse_u8(s: &str) -> u8 {
@@ -153,6 +159,14 @@ pub const DS18B20_MAX_PER_BUS: usize = parse_u8(env!("AIO_DS18B20_MAX_PER_BUS"))
 #[cfg(feature = "source-ds18b20")]
 pub const DS18B20_THRESHOLDS: [Option<u32>; <Ds18b20>::THRESHOLDS] =
     parse_list(env!("AIO_THRESHOLDS_DS18B20"));
+
+/// The GPIO that receives the Eder's telegrams.
+#[cfg(feature = "source-eder")]
+pub const UART_RX: u8 = parse_u8(env!("AIO_PIN_UART_RX"));
+/// One threshold per field of `Eder::FIELDS`, like `BATTERY_THRESHOLDS`.
+#[cfg(feature = "source-eder")]
+pub const EDER_THRESHOLDS: [Option<u32>; Eder::THRESHOLDS] =
+    parse_list(env!("AIO_THRESHOLDS_EDER"));
 
 /// SX126x only: the voltage in mV that the radio feeds its TCXO.
 /// `None` when the board has no TCXO.
