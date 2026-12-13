@@ -138,12 +138,14 @@ fn sources_have_pins(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Vec
     errors
 }
 
-/// Every threshold override names a field of its source.
+/// Every threshold override names a field of its source: a fixed field or a
+/// field of its repeated group.
 fn thresholds_are_fields(nodes: &NodesFile) -> Vec<String> {
     let mut errors = Vec::new();
     for (name, node) in &nodes.nodes {
         for (source, params) in &node.sources {
-            let keys: Vec<&str> = source.fields().iter().map(|field| field.key).collect();
+            let fields = source.threshold_fields();
+            let keys: Vec<&str> = fields.iter().map(|field| field.key).collect();
             for key in params.thresholds.keys() {
                 if keys.contains(&key.as_str()) {
                     continue;
@@ -542,12 +544,16 @@ mod tests {
             nodes.good = { board = "c6-dev", node_id = 100, power = "always-on", heartbeat = 60, min_interval = 10, sources.battery = { thresholds = { voltage = 2 } } }
             nodes.bad = { board = "c6-dev", node_id = 101, power = "always-on", heartbeat = 60, min_interval = 10, sources.battery = { thresholds = { foo = 1 } } }
             nodes.unported = { board = "c6-dev", node_id = 102, power = "always-on", heartbeat = 60, min_interval = 10, sources.eder = { thresholds = { pressure = 5 } } }
+            nodes.group = { board = "c6-dev", node_id = 103, power = "always-on", heartbeat = 60, min_interval = 10, sources.ds18b20 = { thresholds = { temp = 2 } } }
+            nodes.group-key = { board = "c6-dev", node_id = 104, power = "always-on", heartbeat = 60, min_interval = 10, sources.ds18b20 = { thresholds = { sensor_id = 2 } } }
             "#,
         );
+        // A group's fields take thresholds, its key doesn't.
         assert_eq!(
             thresholds_are_fields(&nodes),
             [
                 "node `bad`: source `battery` has no field `foo`; its fields are: voltage",
+                "node `group-key`: source `ds18b20` has no field `sensor_id`; its fields are: temp",
                 "node `unported`: source `eder` has no field `pressure`; it has no fields yet",
             ]
         );

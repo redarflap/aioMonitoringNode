@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use proto::{Field, Section};
+use proto::{Field, Group, Section};
 use serde::Deserialize;
 
 /// The whole `boards.toml` file.
@@ -217,19 +217,38 @@ impl Source {
     /// ported yet.
     pub fn kind(&self) -> Option<u8> {
         match self {
+            Source::Ds18b20 => Some(proto::Ds18b20::KIND),
             Source::Battery => Some(proto::Battery::KIND),
-            Source::Ds18b20 | Source::Eder | Source::Pyromat => None,
+            Source::Eder | Source::Pyromat => None,
         }
     }
 
-    /// The fields of the source's section, in wire order, with their default
-    /// thresholds.
+    /// The fixed fields of the source's section, in wire order, with their
+    /// default thresholds.
     pub fn fields(&self) -> &'static [Field] {
         match self {
+            Source::Ds18b20 => proto::Ds18b20::FIELDS,
             Source::Battery => proto::Battery::FIELDS,
             // Not ported yet, so they have no section yet.
-            Source::Ds18b20 | Source::Eder | Source::Pyromat => &[],
+            Source::Eder | Source::Pyromat => &[],
         }
+    }
+
+    /// The repeated group after the fixed fields, if the section has one.
+    pub fn group(&self) -> Option<Group> {
+        match self {
+            Source::Ds18b20 => proto::Ds18b20::GROUP,
+            Source::Battery => proto::Battery::GROUP,
+            Source::Eder | Source::Pyromat => None,
+        }
+    }
+
+    /// Every field that takes a threshold: the fixed fields, then the
+    /// group's fields. The same order as the thresholds of
+    /// `Section::changed`.
+    pub fn threshold_fields(&self) -> Vec<Field> {
+        let group = self.group().map_or(&[][..], |group| group.fields);
+        self.fields().iter().chain(group).copied().collect()
     }
 }
 
@@ -339,6 +358,21 @@ mod tests {
         .unwrap();
         assert_eq!(nodes.devices["heating"].name, "Heating");
         assert_eq!(nodes.devices["heating"].sources, ["dev-c6.battery"]);
+    }
+
+    #[test]
+    fn threshold_fields_include_the_group() {
+        let keys = |source: Source| -> Vec<&str> {
+            source
+                .threshold_fields()
+                .iter()
+                .map(|field| field.key)
+                .collect()
+        };
+        assert_eq!(keys(Source::Battery), ["voltage"]);
+        // ds18b20 has no fixed fields, only its group's `temp`.
+        assert_eq!(keys(Source::Ds18b20), ["temp"]);
+        assert!(keys(Source::Eder).is_empty());
     }
 
     #[test]

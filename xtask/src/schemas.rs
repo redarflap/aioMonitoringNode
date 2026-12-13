@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use proto::{Field, Type};
+use proto::{Field, Group, Type};
 use serde::Serialize;
 
 use crate::config::{self, NodesFile, Source};
@@ -29,7 +29,20 @@ struct Schemas {
 #[derive(Serialize)]
 struct Kind {
     source: &'static str,
-    /// In wire order.
+    /// The fixed fields, in wire order.
+    fields: Vec<FieldSchema>,
+    /// The repeated group after `fields`; left out when the kind has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    group: Option<GroupSchema>,
+}
+
+/// A repeated group: entries of a key and its fields, until the packet ends.
+#[derive(Serialize)]
+struct GroupSchema {
+    /// The key's name, for example `sensor_id`. The decoder shows the key in hex.
+    key: &'static str,
+    key_type: &'static str,
+    /// The fields of each entry, in wire order after the key.
     fields: Vec<FieldSchema>,
 }
 
@@ -143,10 +156,19 @@ fn kinds() -> BTreeMap<u8, Kind> {
             Kind {
                 source: source.name(),
                 fields,
+                group: source.group().as_ref().map(group_schema),
             },
         );
     }
     kinds
+}
+
+fn group_schema(group: &Group) -> GroupSchema {
+    GroupSchema {
+        key: group.key,
+        key_type: type_name(group.key_ty),
+        fields: group.fields.iter().map(field_schema).collect(),
+    }
 }
 
 fn field_schema(field: &Field) -> FieldSchema {
@@ -191,6 +213,24 @@ mod tests {
         // Device sources keep their order from nodes.toml.
         let expected = r#"{
   "kinds": {
+    "1": {
+      "source": "ds18b20",
+      "fields": [],
+      "group": {
+        "key": "sensor_id",
+        "key_type": "u16",
+        "fields": [
+          {
+            "key": "temp",
+            "type": "i16",
+            "divisor": 16,
+            "unit": "°C",
+            "device_class": "temperature",
+            "state_class": "measurement"
+          }
+        ]
+      }
+    },
     "4": {
       "source": "battery",
       "fields": [

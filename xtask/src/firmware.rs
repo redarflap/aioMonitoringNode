@@ -110,7 +110,7 @@ fn resolve(node_name: &str) -> Result<Firmware, String> {
 
 /// The node's values from `nodes.toml`, as env vars for `firmware/node/src/config.rs`.
 /// Each source with fields gets `AIO_THRESHOLDS_<SOURCE>`, for example
-/// `AIO_THRESHOLDS_BATTERY=-`.
+/// `AIO_THRESHOLDS_BATTERY=-`: its fixed fields, then its group's fields.
 fn node_env(node: &Node) -> BTreeMap<String, String> {
     let mut env: BTreeMap<String, String> = [
         ("AIO_NODE_ID", node.node_id.to_string()),
@@ -121,11 +121,11 @@ fn node_env(node: &Node) -> BTreeMap<String, String> {
     .map(|(var, value)| (var.to_string(), value))
     .collect();
     for (source, params) in &node.sources {
-        let fields = source.fields();
+        let fields = source.threshold_fields();
         // Sources that aren't ported yet have no fields, so nothing to export.
         if !fields.is_empty() {
             let var = format!("AIO_THRESHOLDS_{}", source.name().to_uppercase());
-            env.insert(var, thresholds(fields, &params.thresholds));
+            env.insert(var, thresholds(&fields, &params.thresholds));
         }
     }
     env
@@ -361,6 +361,15 @@ sources.eder = {}",
     fn threshold_override_becomes_env_var() {
         let env = node_env(&node("sources.battery = { thresholds = { voltage = 2 } }"));
         assert_eq!(env["AIO_THRESHOLDS_BATTERY"], "2");
+    }
+
+    #[test]
+    fn group_thresholds_become_env_vars() {
+        // ds18b20 has no fixed fields; `temp` of its group has default 7.
+        let env = node_env(&node("sources.ds18b20 = {}"));
+        assert_eq!(env["AIO_THRESHOLDS_DS18B20"], "7");
+        let env = node_env(&node("sources.ds18b20 = { thresholds = { temp = 2 } }"));
+        assert_eq!(env["AIO_THRESHOLDS_DS18B20"], "2");
     }
 
     /// A `u8` field with the given key and default threshold.

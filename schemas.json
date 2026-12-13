@@ -1,5 +1,23 @@
 {
   "kinds": {
+    "1": {
+      "source": "ds18b20",
+      "fields": [],
+      "group": {
+        "key": "sensor_id",
+        "key_type": "u16",
+        "fields": [
+          {
+            "key": "temp",
+            "type": "i16",
+            "divisor": 16,
+            "unit": "°C",
+            "device_class": "temperature",
+            "state_class": "measurement"
+          }
+        ]
+      }
+    },
     "4": {
       "source": "battery",
       "fields": [
