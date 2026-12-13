@@ -39,9 +39,11 @@ jobs:
       - run: rustup toolchain install
       # S3 only; delete this step together with S3 support.
       # Installs Espressif's `esp` toolchain, which `cargo xtask` uses for S3 nodes.
+      # Pinned, see "Targets" in ARCHITECTURE.md.
       - uses: esp-rs/xtensa-toolchain@v1.7
         with:
           buildtargets: esp32s3
+          version: 1.97.0.0
       - uses: Swatinem/rust-cache@v2
       - run: cargo xtask check
       - run: cargo xtask build --all

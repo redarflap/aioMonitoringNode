@@ -82,6 +82,7 @@ Planned:
 | Coprocessor | LP core, `riscv32imac`, LP GPIO 0–7 | ULP-RISC-V, `riscv32imc`, RTC GPIO 0–21 |
 | TWAI (CAN) | 2 | 1 |
 
+- The `esp` toolchain is pinned to 1.97.0.0, in CI (`version` in `ci.yml`) and locally (`espup install --toolchain-version 1.97.0.0`). 1.100.0.0 doesn't link (`dangerous relocation: l32r: literal placed after use` in `__pre_init`). Move both together once a newer one links.
 - Keep S3-only code in `board/`, `#[cfg(feature = "esp32s3")]` blocks, the xtask's `Chip::cargo` and the spots marked "S3 only", so it can be deleted later.
 - `ds18b20` polls from the HP core on always-on nodes, and from `lp-tempsense` on deep-sleep nodes (LP/RTC-capable pins only). The ROM search always runs on the HP core, at cold boot only; deep-sleep nodes hand the ROM table to `lp-tempsense` in `lp-shared`.
 - Between polls, the coprocessor must halt and be restarted by its own timer. S3: esp-hal supports this. C6: esp-hal doesn't (as of October 2026), so `lp-tempsense` needs its own LP-timer wake and halt via the PAC, like ESP-IDF's `ulp_lp_core`.
