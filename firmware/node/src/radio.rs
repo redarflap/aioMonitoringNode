@@ -162,6 +162,21 @@ impl Radio {
         self.lora.tx().await?;
         Ok(())
     }
+
+    /// Puts the radio into its deepest sleep, which forgets its settings.
+    /// The radio stays powered while the chip deep-sleeps, and would draw its
+    /// standby current otherwise. Only a reset, as in [`Radio::new`], wakes
+    /// it again.
+    #[cfg(feature = "deep-sleep")]
+    #[allow(clippy::large_stack_frames, reason = "see `send`")]
+    pub async fn sleep(mut self) -> Result<(), Error> {
+        let warm_start = false;
+        // On SX126x it waits for BUSY, like at start-up.
+        match with_timeout(START_TIMEOUT, self.lora.sleep(warm_start)).await {
+            Ok(result) => Ok(result?),
+            Err(_) => Err(Error::Timeout),
+        }
+    }
 }
 
 /// Hands lora-phy the SPI device. It locks the device for each transaction,

@@ -4,7 +4,10 @@
   // shows false errors. While you work on the xtask for longer, comment out
   // `cargo.target`.
   "rust-analyzer.cargo.target": "riscv32imac-unknown-none-elf",
+  // `node/deep-sleep` would hide the always-on code, so it's off; add it while
+  // you work on `firmware/node/src/sleep.rs`.
   "rust-analyzer.cargo.features": [
+    "lp-tempsense/esp32c6",
     "node/esp32c6",
     "node/sx127x",
     "node/source-battery",

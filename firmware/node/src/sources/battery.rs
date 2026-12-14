@@ -1,14 +1,11 @@
 //! The battery voltage of a battery-powered node.
 
-use core::cell::Cell;
-
 use defmt::info;
-use embassy_sync::blocking_mutex::Mutex;
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_time::{Duration, Timer};
 use proto::Battery;
 
-use crate::{config, report};
+use crate::config;
+#[cfg(not(feature = "deep-sleep"))]
+pub use always_on::{LATEST, task};
 
 /// How many readings one sample averages, to smooth out the ADC's noise.
 const READINGS: u32 = 8;
@@ -20,23 +17,49 @@ pub trait BatteryAdc {
     fn read_mv(&mut self) -> u16;
 }
 
-/// The latest sample, for the report task. `NOT_MEASURED` until the first one.
-pub static LATEST: Mutex<CriticalSectionRawMutex, Cell<Battery>> =
-    Mutex::new(Cell::new(Battery::NOT_MEASURED));
+/// The task of an always-on node. A deep-sleep node calls [`sample`] once
+/// per wake instead.
+#[cfg(not(feature = "deep-sleep"))]
+mod always_on {
+    use core::cell::Cell;
 
-/// Samples the battery every `HEARTBEAT_S` seconds, stores the result in
-/// `LATEST` and wakes the report task.
-#[embassy_executor::task]
-pub async fn task(adc: &'static mut dyn BatteryAdc) {
-    info!("battery: divider {}/1000", config::BATTERY_DIVIDER_PERMILLE);
-    loop {
-        let pin_mv = average_mv(adc);
-        let battery_mv = behind_divider(pin_mv);
-        info!("battery: {} mV (pin {} mV)", battery_mv, pin_mv);
-        LATEST.lock(|latest| latest.set(Battery::from_millivolts(battery_mv)));
-        report::NEW_DATA.signal(());
-        Timer::after(Duration::from_secs(config::HEARTBEAT_S.into())).await;
+    use embassy_sync::blocking_mutex::Mutex;
+    use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+    use embassy_time::{Duration, Timer};
+    use proto::Battery;
+
+    use super::{BatteryAdc, sample};
+    use crate::{config, report};
+
+    /// The latest sample, for the report task. `NOT_MEASURED` until the first
+    /// one.
+    pub static LATEST: Mutex<CriticalSectionRawMutex, Cell<Battery>> =
+        Mutex::new(Cell::new(Battery::NOT_MEASURED));
+
+    /// Samples the battery every `HEARTBEAT_S` seconds, stores the result in
+    /// `LATEST` and wakes the report task.
+    #[embassy_executor::task]
+    pub async fn task(adc: &'static mut dyn BatteryAdc) {
+        loop {
+            let battery = sample(adc);
+            LATEST.lock(|latest| latest.set(battery));
+            report::NEW_DATA.signal(());
+            Timer::after(Duration::from_secs(config::HEARTBEAT_S.into())).await;
+        }
     }
+}
+
+/// One sample: the battery voltage, from the average of `READINGS` readings.
+pub fn sample(adc: &mut dyn BatteryAdc) -> Battery {
+    let pin_mv = average_mv(adc);
+    let battery_mv = behind_divider(pin_mv);
+    info!(
+        "battery: {} mV (pin {} mV, divider {}/1000)",
+        battery_mv,
+        pin_mv,
+        config::BATTERY_DIVIDER_PERMILLE
+    );
+    Battery::from_millivolts(battery_mv)
 }
 
 /// The pin voltage in mV, averaged over `READINGS` readings and rounded.
