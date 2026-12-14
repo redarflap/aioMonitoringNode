@@ -1,7 +1,8 @@
 # Hardware: board name -> chip, radio chip, pin numbers and the battery divider.
 # Each source adds its own pins (UART, ...) when it gets ported.
 # `onewire` lists one GPIO per 1-Wire bus; each bus needs a 4.7 kOhm pull-up to 3.3 V.
-# `uart` is a UART the node only listens on (eder), `can` the pins to a CAN transceiver (pyromat).
+# `uart` is a UART the node only listens on (eder), `can` the pins to a CAN transceiver (pyromat),
+# `mbus` a UART to an M-Bus master circuit (heatmeter), which the node sends on, too.
 # A device's pins are decided right before it gets flashed; until then they may be placeholders.
 
 [boards.c6-dev] # from the board's schematic
@@ -10,6 +11,7 @@ radio = "sx127x"                                             # SX1276
 lora = { sck = 20, mosi = 19, miso = 18, cs = 21, rst = 22 } # DIO0 isn't wired, so the firmware polls the radio
 battery = { adc = 2, divider = 2.0 }                         # placeholder: set the real pin and divider before flashing
 onewire = [3]                                                # placeholder
+mbus = { tx = 16, rx = 17 }                                  # from the heatingCircuitMonitor draft; UART0's boot log also goes out on 16
 
 [boards.t3s3] # from docs/legacy-porting.md
 chip = "esp32s3"

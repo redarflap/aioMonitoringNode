@@ -32,7 +32,7 @@ fn max_entries(source: Source, params: &SourceParams, board: &Board) -> usize {
         // One entry per sensor the boot search keeps.
         Source::Ds18b20 => board.onewire.len() * usize::from(params.max_per_bus.unwrap_or(0)),
         // No repeated group.
-        Source::Battery | Source::Eder | Source::Pyromat => 0,
+        Source::Battery | Source::Eder | Source::Pyromat | Source::Heatmeter => 0,
     }
 }
 

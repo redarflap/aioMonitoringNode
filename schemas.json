@@ -297,6 +297,86 @@
           "state_class": "measurement"
         }
       ]
+    },
+    "5": {
+      "source": "heatmeter",
+      "fields": [
+        {
+          "key": "energy",
+          "type": "u32",
+          "divisor": 1,
+          "unit": "kWh",
+          "device_class": "energy",
+          "state_class": "total_increasing"
+        },
+        {
+          "key": "volume",
+          "type": "u32",
+          "divisor": 1000,
+          "unit": "m³",
+          "device_class": "volume",
+          "state_class": "total_increasing"
+        },
+        {
+          "key": "power",
+          "type": "u16",
+          "divisor": 100,
+          "unit": "kW",
+          "device_class": "power",
+          "state_class": "measurement"
+        },
+        {
+          "key": "flow",
+          "type": "u16",
+          "divisor": 1000,
+          "unit": "m³/h",
+          "device_class": "volume_flow_rate",
+          "state_class": "measurement"
+        },
+        {
+          "key": "temp_flow",
+          "type": "i16",
+          "divisor": 100,
+          "unit": "°C",
+          "device_class": "temperature",
+          "state_class": "measurement"
+        },
+        {
+          "key": "temp_return",
+          "type": "i16",
+          "divisor": 100,
+          "unit": "°C",
+          "device_class": "temperature",
+          "state_class": "measurement"
+        },
+        {
+          "key": "status",
+          "type": "u8",
+          "divisor": 1,
+          "bits": [
+            {
+              "key": "app_error",
+              "bit": 1,
+              "device_class": "problem"
+            },
+            {
+              "key": "power_low",
+              "bit": 2,
+              "device_class": "battery"
+            },
+            {
+              "key": "permanent_error",
+              "bit": 3,
+              "device_class": "problem"
+            },
+            {
+              "key": "temporary_error",
+              "bit": 4,
+              "device_class": "problem"
+            }
+          ]
+        }
+      ]
     }
   },
   "nodes": {
@@ -312,6 +392,13 @@
       "heartbeat": 300,
       "sources": [
         "pyromat"
+      ]
+    },
+    "5": {
+      "name": "heatmeter",
+      "heartbeat": 300,
+      "sources": [
+        "heatmeter"
       ]
     },
     "100": {

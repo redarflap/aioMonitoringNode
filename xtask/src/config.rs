@@ -36,6 +36,10 @@ pub struct Board {
     /// only listens, but the TWAI driver still takes a TX pin, which stays
     /// recessive. Boards without one leave it out.
     pub can: Option<CanPins>,
+    /// A UART to an M-Bus master circuit, for example to the heat meter. The
+    /// node sends requests and reads the answers, so it takes both pins.
+    /// Boards without one leave it out.
+    pub mbus: Option<MbusPins>,
 }
 
 impl Board {
@@ -58,6 +62,10 @@ impl Board {
         if let Some(can) = &self.can {
             pins.push(("can.tx".to_string(), can.tx));
             pins.push(("can.rx".to_string(), can.rx));
+        }
+        if let Some(mbus) = &self.mbus {
+            pins.push(("mbus.tx".to_string(), mbus.tx));
+            pins.push(("mbus.rx".to_string(), mbus.rx));
         }
         pins
     }
@@ -124,6 +132,14 @@ pub struct UartPins {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CanPins {
+    pub tx: u8,
+    pub rx: u8,
+}
+
+/// The pins of a UART to an M-Bus master circuit.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MbusPins {
     pub tx: u8,
     pub rx: u8,
 }
@@ -228,15 +244,17 @@ pub enum Source {
     Battery,
     Eder,
     Pyromat,
+    Heatmeter,
 }
 
 impl Source {
     /// Every source, in the order `nodes.toml` sorts them.
-    pub const ALL: [Source; 4] = [
+    pub const ALL: [Source; 5] = [
         Source::Ds18b20,
         Source::Battery,
         Source::Eder,
         Source::Pyromat,
+        Source::Heatmeter,
     ];
 
     /// The source's name in `nodes.toml`.
@@ -246,6 +264,7 @@ impl Source {
             Source::Battery => "battery",
             Source::Eder => "eder",
             Source::Pyromat => "pyromat",
+            Source::Heatmeter => "heatmeter",
         }
     }
 
@@ -257,6 +276,7 @@ impl Source {
             Source::Battery => Some(proto::Battery::KIND),
             Source::Eder => Some(proto::Eder::KIND),
             Source::Pyromat => Some(proto::Pyromat::KIND),
+            Source::Heatmeter => Some(proto::Heatmeter::KIND),
         }
     }
 
@@ -268,6 +288,7 @@ impl Source {
             Source::Battery => proto::Battery::FIELDS,
             Source::Eder => proto::Eder::FIELDS,
             Source::Pyromat => proto::Pyromat::FIELDS,
+            Source::Heatmeter => proto::Heatmeter::FIELDS,
         }
     }
 
@@ -278,15 +299,19 @@ impl Source {
             Source::Battery => proto::Battery::GROUP,
             Source::Eder => proto::Eder::GROUP,
             Source::Pyromat => proto::Pyromat::GROUP,
+            Source::Heatmeter => proto::Heatmeter::GROUP,
         }
     }
 
-    /// Whether the source waits for data that its device sends on its own,
-    /// so the node must stay awake: `always-on` only.
-    pub fn listens(&self) -> bool {
+    /// Why the source needs an `always-on` node, as the end of "source `x` ...",
+    /// or `None` if it works in deep sleep, too.
+    pub fn needs_always_on(&self) -> Option<&'static str> {
         match self {
-            Source::Ds18b20 | Source::Battery => false,
-            Source::Eder | Source::Pyromat => true,
+            Source::Ds18b20 | Source::Battery => None,
+            // A sleeping node would miss what the device sends.
+            Source::Eder | Source::Pyromat => Some("listens for data its device sends on its own"),
+            // The meter's M-Bus has no power while the node sleeps.
+            Source::Heatmeter => Some("powers the meter's M-Bus and polls it"),
         }
     }
 
@@ -426,6 +451,7 @@ mod tests {
         // A bit field takes one threshold for all its flags.
         assert_eq!(keys(Source::Eder)[..2], ["flags", "refill_mode"]);
         assert_eq!(keys(Source::Pyromat).len(), 14);
+        assert_eq!(keys(Source::Heatmeter).len(), 7);
     }
 
     #[test]
@@ -485,6 +511,31 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(error.contains("unknown field `tx`"), "{error}");
+    }
+
+    #[test]
+    fn mbus_pins() {
+        let lora = "lora = { sck = 6, mosi = 7, miso = 2, cs = 18, rst = 19 }";
+        let board: Board = toml::from_str(&format!(
+            "chip = \"esp32c6\"\nradio = \"sx127x\"\n{lora}\nmbus = {{ tx = 16, rx = 17 }}"
+        ))
+        .unwrap();
+        let pins: Vec<(String, u8)> = board
+            .pins()
+            .into_iter()
+            .filter(|(name, _)| !name.starts_with("lora"))
+            .collect();
+        assert_eq!(
+            pins,
+            [("mbus.tx".to_string(), 16), ("mbus.rx".to_string(), 17)]
+        );
+        // The node sends requests, so it needs both pins.
+        let error = toml::from_str::<Board>(&format!(
+            "chip = \"esp32c6\"\nradio = \"sx127x\"\n{lora}\nmbus = {{ rx = 17 }}"
+        ))
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("missing field `tx`"), "{error}");
     }
 
     #[test]

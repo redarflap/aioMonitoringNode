@@ -73,3 +73,12 @@ power = "always-on"
 heartbeat = 300      # s
 min_interval = 30    # s
 sources.pyromat = {}
+
+# The heat meter over M-Bus: the node powers the bus and polls the meter every min_interval.
+[nodes.heatmeter]
+board = "c6-dev"
+node_id = 5
+power = "always-on"
+heartbeat = 300      # s
+min_interval = 30    # s
+sources.heatmeter = {}

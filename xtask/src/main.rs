@@ -131,6 +131,9 @@ fn check() -> Result<(), String> {
         if let Some(can) = &board.can {
             println!("    can: tx={} rx={}", can.tx, can.rx);
         }
+        if let Some(mbus) = &board.mbus {
+            println!("    mbus: tx={} rx={}", mbus.tx, mbus.rx);
+        }
     }
 
     println!("nodes.toml: {} nodes", nodes.nodes.len());

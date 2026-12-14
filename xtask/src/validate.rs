@@ -19,7 +19,8 @@ pub fn run(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Result<(), St
     errors.extend(no_reserved_node_ids(nodes));
     errors.extend(has_sources(nodes));
     errors.extend(sources_have_pins(boards, nodes));
-    errors.extend(listening_sources_always_on(nodes));
+    errors.extend(sources_need_always_on(nodes));
+    errors.extend(one_source_on_uart1(nodes));
     errors.extend(deep_sleep_needs_ds18b20(nodes));
     errors.extend(no_battery_thresholds_in_deep_sleep(nodes));
     errors.extend(deep_sleep_onewire_on_lp_pins(boards, nodes));
@@ -134,6 +135,7 @@ fn sources_have_pins(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Vec
                 Source::Ds18b20 => ("onewire", !board.onewire.is_empty()),
                 Source::Eder => ("uart", board.uart.is_some()),
                 Source::Pyromat => ("can", board.can.is_some()),
+                Source::Heatmeter => ("mbus", board.mbus.is_some()),
             };
             if !found {
                 errors.push(format!(
@@ -147,19 +149,37 @@ fn sources_have_pins(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Vec
     errors
 }
 
-/// A node with a listening source (eder, pyromat) is `always-on`: its device
-/// sends on its own, and a sleeping node would miss it.
-fn listening_sources_always_on(nodes: &NodesFile) -> Vec<String> {
+/// A node with a listening source (eder, pyromat) or a heatmeter is
+/// `always-on`: a sleeping node would miss what a listening source's device
+/// sends, and the heat meter's M-Bus needs the node's power.
+fn sources_need_always_on(nodes: &NodesFile) -> Vec<String> {
     let mut errors = Vec::new();
     for (name, node) in &nodes.nodes {
         if !matches!(node.power, Power::DeepSleep) {
             continue;
         }
-        for source in node.sources.keys().filter(|source| source.listens()) {
+        for source in node.sources.keys() {
+            if let Some(reason) = source.needs_always_on() {
+                errors.push(format!(
+                    "node `{name}`: source `{}` {reason}, so it needs power = \"always-on\"",
+                    source.name()
+                ));
+            }
+        }
+    }
+    errors
+}
+
+/// `eder` and `heatmeter` both take the chip's UART1 (UART0 may carry the
+/// log), so a node runs only one of them.
+fn one_source_on_uart1(nodes: &NodesFile) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (name, node) in &nodes.nodes {
+        if node.sources.contains_key(&Source::Eder) && node.sources.contains_key(&Source::Heatmeter)
+        {
             errors.push(format!(
-                "node `{name}`: source `{}` listens for data its device sends on its own, \
-                 so it needs power = \"always-on\"",
-                source.name()
+                "node `{name}`: sources `eder` and `heatmeter` both use the chip's UART1, \
+                 so a node can run only one of them"
             ));
         }
     }
@@ -745,6 +765,36 @@ mod tests {
     }
 
     #[test]
+    fn heatmeter_needs_mbus_pins() {
+        let boards: BTreeMap<String, Board> = toml::from_str(
+            r#"
+            [with-mbus]
+            chip = "esp32c6"
+            radio = "sx127x"
+            lora = { sck = 20, mosi = 19, miso = 18, cs = 21, rst = 22 }
+            mbus = { tx = 16, rx = 17 }
+
+            [without]
+            chip = "esp32c6"
+            radio = "sx127x"
+            lora = { sck = 20, mosi = 19, miso = 18, cs = 21, rst = 22 }
+            "#,
+        )
+        .unwrap();
+        let nodes = nodes(
+            r#"
+            reserved_node_ids = []
+            nodes.good = { board = "with-mbus", node_id = 100, power = "always-on", heartbeat = 60, min_interval = 10, sources.heatmeter = {} }
+            nodes.bad = { board = "without", node_id = 101, power = "always-on", heartbeat = 60, min_interval = 10, sources.heatmeter = {} }
+            "#,
+        );
+        assert_eq!(
+            sources_have_pins(&boards, &nodes),
+            ["node `bad`: source `heatmeter` needs `mbus` pins, but board `without` has none"]
+        );
+    }
+
+    #[test]
     fn eder_needs_uart_and_pyromat_can_pins() {
         let boards: BTreeMap<String, Board> = toml::from_str(
             r#"
@@ -779,22 +829,44 @@ mod tests {
     }
 
     #[test]
-    fn listening_sources_need_always_on() {
+    fn listening_sources_and_heatmeter_need_always_on() {
         let nodes = nodes(
             r#"
             reserved_node_ids = []
             nodes.awake = { board = "b", node_id = 100, power = "always-on", heartbeat = 60, min_interval = 10, sources.eder = {}, sources.pyromat = {} }
-            nodes.sleepy = { board = "b", node_id = 101, power = "deep-sleep", heartbeat = 60, min_interval = 10, sources.battery = {}, sources.eder = {}, sources.pyromat = {} }
+            nodes.sleepy = { board = "b", node_id = 101, power = "deep-sleep", heartbeat = 60, min_interval = 10, sources.battery = {}, sources.eder = {}, sources.pyromat = {}, sources.heatmeter = {} }
             nodes.polls = { board = "b", node_id = 102, power = "deep-sleep", heartbeat = 60, min_interval = 10, sources.battery = {}, sources.ds18b20 = { max_per_bus = 3 } }
+            nodes.meter = { board = "b", node_id = 103, power = "always-on", heartbeat = 60, min_interval = 10, sources.heatmeter = {} }
             "#,
         );
         assert_eq!(
-            listening_sources_always_on(&nodes),
+            sources_need_always_on(&nodes),
             [
                 "node `sleepy`: source `eder` listens for data its device sends on its own, \
                  so it needs power = \"always-on\"",
                 "node `sleepy`: source `pyromat` listens for data its device sends on its own, \
                  so it needs power = \"always-on\"",
+                "node `sleepy`: source `heatmeter` powers the meter's M-Bus and polls it, \
+                 so it needs power = \"always-on\"",
+            ]
+        );
+    }
+
+    #[test]
+    fn eder_and_heatmeter_not_on_one_node() {
+        let nodes = nodes(
+            r#"
+            reserved_node_ids = []
+            nodes.both = { board = "b", node_id = 100, power = "always-on", heartbeat = 60, min_interval = 10, sources.eder = {}, sources.heatmeter = {} }
+            nodes.eder = { board = "b", node_id = 101, power = "always-on", heartbeat = 60, min_interval = 10, sources.eder = {}, sources.pyromat = {} }
+            nodes.meter = { board = "b", node_id = 102, power = "always-on", heartbeat = 60, min_interval = 10, sources.battery = {}, sources.heatmeter = {} }
+            "#,
+        );
+        assert_eq!(
+            one_source_on_uart1(&nodes),
+            [
+                "node `both`: sources `eder` and `heatmeter` both use the chip's UART1, \
+              so a node can run only one of them"
             ]
         );
     }

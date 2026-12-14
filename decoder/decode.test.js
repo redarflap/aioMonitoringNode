@@ -168,6 +168,18 @@ test("the pyromat gateway's packet, with the real schemas.json", () => {
     assert.deepEqual(warnings, []);
 });
 
+test("the heat meter's packet, with the real schemas.json", () => {
+    const { send, warnings } = decoder(SCHEMAS);
+    // The golden bytes of crates/proto/src/heatmeter.rs.
+    const body = "e7910000b88f08008e0d1f02b927081210";
+    assert.deepEqual(stateOf(send(packet(`0505${body}`))).payload.heatmeter, {
+        energy: 37351, volume: 561.08, power: 34.7, flow: 0.543, temp_flow: 101.69,
+        temp_return: 46.16, app_error: false, power_low: false, permanent_error: false,
+        temporary_error: true,
+    });
+    assert.deepEqual(warnings, []);
+});
+
 test("battery 0xb9 is 3.7 V", () => {
     const { send } = decoder(SCHEMAS);
     const state = stateOf(send(packet("6404b9"))).payload;
@@ -431,6 +443,7 @@ test("dev-c6's discovery, from the real schemas.json", () => {
     assert.deepEqual(topics(output), [
         "homeassistant/device/aio_3/config",
         "homeassistant/device/aio_4/config",
+        "homeassistant/device/aio_5/config",
         "homeassistant/device/aio_100/config",
         "homeassistant/device/aio_101/config",
         "homeassistant/device/aio_102/config",

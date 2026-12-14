@@ -232,7 +232,7 @@ mod tests {
         )
         .unwrap();
         // Nodes sorted by ID. Device sources keep their order from
-        // nodes.toml. Kinds 2 and 3 have their own test.
+        // nodes.toml. Kinds 2, 3 and 5 have their own tests.
         let expected = r#"{
   "kinds": {
     "1": {
@@ -311,6 +311,7 @@ mod tests {
         let kinds = actual["kinds"].as_object_mut().unwrap();
         assert!(kinds.remove("2").is_some());
         assert!(kinds.remove("3").is_some());
+        assert!(kinds.remove("5").is_some());
         let expected: serde_json::Value = serde_json::from_str(expected).unwrap();
         assert_eq!(actual, expected);
     }
@@ -332,6 +333,22 @@ mod tests {
         assert_eq!(pyromat["source"], "pyromat");
         assert_eq!(pyromat["fields"].as_array().unwrap().len(), 14);
         assert_eq!(pyromat.get("group"), None);
+    }
+
+    #[test]
+    fn heatmeter_kind() {
+        let kinds = serde_json::to_value(kinds()).unwrap();
+        let heatmeter = &kinds["5"];
+        assert_eq!(heatmeter["source"], "heatmeter");
+        let fields = heatmeter["fields"].as_array().unwrap();
+        assert_eq!(fields.len(), 7);
+        // HA's energy dashboard needs both.
+        assert_eq!(fields[0]["device_class"], "energy");
+        assert_eq!(fields[0]["state_class"], "total_increasing");
+        // The status flags are a bit field.
+        assert_eq!(fields[6]["key"], "status");
+        assert_eq!(fields[6]["bits"][1]["key"], "power_low");
+        assert_eq!(fields[6]["bits"][1]["device_class"], "battery");
     }
 
     #[test]

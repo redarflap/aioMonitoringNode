@@ -333,6 +333,7 @@ impl Source {
             Source::Battery => "source-battery",
             Source::Eder => "source-eder",
             Source::Pyromat => "source-pyromat",
+            Source::Heatmeter => "source-heatmeter",
         }
     }
 }
@@ -395,6 +396,22 @@ mod tests {
         assert_eq!(env["AIO_PIN_UART_RX"], "17");
         assert_eq!(env["AIO_PIN_CAN_TX"], "42");
         assert_eq!(env["AIO_PIN_CAN_RX"], "41");
+    }
+
+    #[test]
+    fn mbus_pins_become_env_vars() {
+        let board: Board = toml::from_str(
+            r#"
+            chip = "esp32c6"
+            radio = "sx127x"
+            lora = { sck = 20, mosi = 19, miso = 18, cs = 21, rst = 22 }
+            mbus = { tx = 16, rx = 17 }
+            "#,
+        )
+        .unwrap();
+        let env = board_env(&board);
+        assert_eq!(env["AIO_PIN_MBUS_TX"], "16");
+        assert_eq!(env["AIO_PIN_MBUS_RX"], "17");
     }
 
     #[test]
