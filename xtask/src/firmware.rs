@@ -394,24 +394,25 @@ mod tests {
         .unwrap();
         let env = board_env(&board);
         assert_eq!(env["AIO_PIN_UART_RX"], "17");
+        assert!(!env.contains_key("AIO_PIN_UART_TX"));
         assert_eq!(env["AIO_PIN_CAN_TX"], "42");
         assert_eq!(env["AIO_PIN_CAN_RX"], "41");
     }
 
     #[test]
-    fn mbus_pins_become_env_vars() {
+    fn uart_tx_becomes_env_var() {
         let board: Board = toml::from_str(
             r#"
             chip = "esp32c6"
             radio = "sx127x"
             lora = { sck = 20, mosi = 19, miso = 18, cs = 21, rst = 22 }
-            mbus = { tx = 16, rx = 17 }
+            uart = { tx = 6, rx = 7 }
             "#,
         )
         .unwrap();
         let env = board_env(&board);
-        assert_eq!(env["AIO_PIN_MBUS_TX"], "16");
-        assert_eq!(env["AIO_PIN_MBUS_RX"], "17");
+        assert_eq!(env["AIO_PIN_UART_TX"], "6");
+        assert_eq!(env["AIO_PIN_UART_RX"], "7");
     }
 
     #[test]

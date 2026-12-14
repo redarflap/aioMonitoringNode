@@ -41,8 +41,7 @@
     "AIO_PIN_CAN_TX": "5",
     "AIO_PIN_CAN_RX": "6",
     "AIO_THRESHOLDS_HEATMETER": "-,-,100,-,50,50,0",
-    "AIO_PIN_MBUS_TX": "16",
-    "AIO_PIN_MBUS_RX": "17"
+    "AIO_PIN_UART_TX": "7"
   },
   // Tests need `std`, so don't build them for the chip.
   "rust-analyzer.cargo.allTargets": false,

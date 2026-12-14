@@ -29,17 +29,13 @@ pub struct Board {
     /// needs a 4.7 kΩ pull-up to 3.3 V. Boards without 1-Wire leave it out.
     #[serde(default)]
     pub onewire: Vec<u8>,
-    /// A UART the node only listens on, for example to the Eder. Boards
-    /// without one leave it out.
+    /// A UART to a device: the Eder (only `rx`) or the heat meter (`rx` and
+    /// `tx`). Boards without one leave it out.
     pub uart: Option<UartPins>,
     /// A CAN bus through a transceiver, for example the Pyromat's. The node
     /// only listens, but the TWAI driver still takes a TX pin, which stays
     /// recessive. Boards without one leave it out.
     pub can: Option<CanPins>,
-    /// A UART to an M-Bus master circuit, for example to the heat meter. The
-    /// node sends requests and reads the answers, so it takes both pins.
-    /// Boards without one leave it out.
-    pub mbus: Option<MbusPins>,
 }
 
 impl Board {
@@ -58,14 +54,13 @@ impl Board {
         }
         if let Some(uart) = &self.uart {
             pins.push(("uart.rx".to_string(), uart.rx));
+            if let Some(tx) = uart.tx {
+                pins.push(("uart.tx".to_string(), tx));
+            }
         }
         if let Some(can) = &self.can {
             pins.push(("can.tx".to_string(), can.tx));
             pins.push(("can.rx".to_string(), can.rx));
-        }
-        if let Some(mbus) = &self.mbus {
-            pins.push(("mbus.tx".to_string(), mbus.tx));
-            pins.push(("mbus.rx".to_string(), mbus.rx));
         }
         pins
     }
@@ -121,25 +116,20 @@ impl LoraPins {
     }
 }
 
-/// The receive pin of a UART. The node never sends on it.
+/// The pins of a UART.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UartPins {
     pub rx: u8,
+    /// Only for sources that send on the UART (heatmeter); listening ones
+    /// (eder) leave it out.
+    pub tx: Option<u8>,
 }
 
 /// The pins to a CAN transceiver.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CanPins {
-    pub tx: u8,
-    pub rx: u8,
-}
-
-/// The pins of a UART to an M-Bus master circuit.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MbusPins {
     pub tx: u8,
     pub rx: u8,
 }
@@ -310,8 +300,11 @@ impl Source {
             Source::Ds18b20 | Source::Battery => None,
             // A sleeping node would miss what the device sends.
             Source::Eder | Source::Pyromat => Some("listens for data its device sends on its own"),
-            // The meter's M-Bus has no power while the node sleeps.
-            Source::Heatmeter => Some("powers the meter's M-Bus and polls it"),
+            // Deep sleep has no task for it, and the coprocessor can't talk
+            // to the meter.
+            Source::Heatmeter => {
+                Some("polls the meter from the main core, which a deep-sleep node keeps asleep")
+            }
         }
     }
 
@@ -504,20 +497,13 @@ mod tests {
                 ("can.rx".to_string(), 41),
             ]
         );
-        // The node never sends on the UART, so it takes no TX pin.
-        let error = toml::from_str::<Board>(&format!(
-            "chip = \"esp32s3\"\nradio = \"sx127x\"\n{lora}\nuart = {{ rx = 17, tx = 18 }}"
-        ))
-        .unwrap_err()
-        .to_string();
-        assert!(error.contains("unknown field `tx`"), "{error}");
     }
 
     #[test]
-    fn mbus_pins() {
-        let lora = "lora = { sck = 6, mosi = 7, miso = 2, cs = 18, rst = 19 }";
+    fn uart_with_tx() {
+        let lora = "lora = { sck = 20, mosi = 19, miso = 18, cs = 21, rst = 22 }";
         let board: Board = toml::from_str(&format!(
-            "chip = \"esp32c6\"\nradio = \"sx127x\"\n{lora}\nmbus = {{ tx = 16, rx = 17 }}"
+            "chip = \"esp32c6\"\nradio = \"sx127x\"\n{lora}\nuart = {{ tx = 6, rx = 7 }}"
         ))
         .unwrap();
         let pins: Vec<(String, u8)> = board
@@ -527,15 +513,15 @@ mod tests {
             .collect();
         assert_eq!(
             pins,
-            [("mbus.tx".to_string(), 16), ("mbus.rx".to_string(), 17)]
+            [("uart.rx".to_string(), 7), ("uart.tx".to_string(), 6)]
         );
-        // The node sends requests, so it needs both pins.
+        // A UART always has its RX pin.
         let error = toml::from_str::<Board>(&format!(
-            "chip = \"esp32c6\"\nradio = \"sx127x\"\n{lora}\nmbus = {{ rx = 17 }}"
+            "chip = \"esp32c6\"\nradio = \"sx127x\"\n{lora}\nuart = {{ tx = 6 }}"
         ))
         .unwrap_err()
         .to_string();
-        assert!(error.contains("missing field `tx`"), "{error}");
+        assert!(error.contains("missing field `rx`"), "{error}");
     }
 
     #[test]

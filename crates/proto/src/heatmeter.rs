@@ -6,7 +6,7 @@ use crate::{Bit, Bytes, Field, Section, Type, encode_fields, fields_changed};
 
 /// The meter's current values as they go on the wire, every field in wire
 /// units. A field at its type's missing value (`MAX` unsigned, `MIN` signed)
-/// is missing. `crates/mbus` fills it from the meter's reply.
+/// is missing. `crates/sensostar` fills it from the meter's reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Heatmeter {
     /// Heat energy in kWh, since the meter was made. Only grows.
@@ -131,7 +131,7 @@ mod tests {
     use super::*;
     use crate::{Battery, Packet};
 
-    /// The Kamstrup Multical 601's values from `crates/mbus`'s tests, with
+    /// The Kamstrup Multical 601's values from `crates/sensostar`'s tests, with
     /// an error at the flow measurement.
     const SAMPLE: Heatmeter = Heatmeter {
         energy: 37_351,

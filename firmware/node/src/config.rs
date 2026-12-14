@@ -167,9 +167,13 @@ pub const DS18B20_MAX_PER_BUS: usize = parse_u8(env!("AIO_DS18B20_MAX_PER_BUS"))
 pub const DS18B20_THRESHOLDS: [Option<u32>; <Ds18b20>::THRESHOLDS] =
     parse_list(env!("AIO_THRESHOLDS_DS18B20"));
 
-/// The GPIO that receives the Eder's telegrams.
-#[cfg(feature = "source-eder")]
+/// The GPIO that receives from the UART's device: the Eder's telegrams or
+/// the heat meter's answers.
+#[cfg(any(feature = "source-eder", feature = "source-heatmeter"))]
 pub const UART_RX: u8 = parse_u8(env!("AIO_PIN_UART_RX"));
+/// The GPIO that sends the heat meter's requests.
+#[cfg(feature = "source-heatmeter")]
+pub const UART_TX: u8 = parse_u8(env!("AIO_PIN_UART_TX"));
 /// One threshold per field of `Eder::FIELDS`, like `BATTERY_THRESHOLDS`.
 #[cfg(feature = "source-eder")]
 pub const EDER_THRESHOLDS: [Option<u32>; Eder::THRESHOLDS] =
@@ -185,11 +189,6 @@ pub const CAN_RX: u8 = parse_u8(env!("AIO_PIN_CAN_RX"));
 pub const PYROMAT_THRESHOLDS: [Option<u32>; Pyromat::THRESHOLDS] =
     parse_list(env!("AIO_THRESHOLDS_PYROMAT"));
 
-/// The GPIOs to the M-Bus master circuit of the heat meter's bus.
-#[cfg(feature = "source-heatmeter")]
-pub const MBUS_TX: u8 = parse_u8(env!("AIO_PIN_MBUS_TX"));
-#[cfg(feature = "source-heatmeter")]
-pub const MBUS_RX: u8 = parse_u8(env!("AIO_PIN_MBUS_RX"));
 /// One threshold per field of `Heatmeter::FIELDS`, like `BATTERY_THRESHOLDS`.
 #[cfg(feature = "source-heatmeter")]
 pub const HEATMETER_THRESHOLDS: [Option<u32>; Heatmeter::THRESHOLDS] =

@@ -90,7 +90,7 @@ pub fn init(peripherals: Peripherals) -> Board {
     #[cfg(feature = "source-pyromat")]
     info!("can pins: tx {}, rx {}", config::CAN_TX, config::CAN_RX);
     #[cfg(feature = "source-heatmeter")]
-    info!("mbus pins: tx {}, rx {}", config::MBUS_TX, config::MBUS_RX);
+    info!("uart pins: tx {}, rx {}", config::UART_TX, config::UART_RX);
 
     Board {
         radio: radio::Hardware { spi, pins },
@@ -104,7 +104,7 @@ pub fn init(peripherals: Peripherals) -> Board {
             #[cfg(feature = "source-pyromat")]
             can: pyromat_can(peripherals.TWAI0),
             #[cfg(feature = "source-heatmeter")]
-            mbus: mbus_uart(peripherals.UART1),
+            heatmeter_uart: heatmeter_uart(peripherals.UART1),
         },
         #[cfg(all(feature = "deep-sleep", feature = "esp32c6"))]
         coprocessor: Coprocessor::new(peripherals.LP_CORE, peripherals.LPWR),
@@ -159,12 +159,12 @@ fn eder_uart(
         .into_async()
 }
 
-/// The UART to the M-Bus master circuit: 2400 baud, 8 data bits, even
+/// The UART to the heat meter's module slot: 2400 baud, 8 data bits, even
 /// parity, 1 stop bit, both directions. UART1, because esp-println may log
 /// on UART0. Bytes with a parity or framing error are dropped, and the read
 /// reports the error.
 #[cfg(feature = "source-heatmeter")]
-fn mbus_uart(
+fn heatmeter_uart(
     uart: esp_hal::peripherals::UART1<'static>,
 ) -> esp_hal::uart::Uart<'static, esp_hal::Async> {
     use esp_hal::uart::{Config, Parity, Uart};
@@ -175,8 +175,8 @@ fn mbus_uart(
     // Can't fail: 2400 baud suits every UART.
     Uart::new(uart, config)
         .unwrap()
-        .with_tx(pin(config::MBUS_TX))
-        .with_rx(pin(config::MBUS_RX))
+        .with_tx(pin(config::UART_TX))
+        .with_rx(pin(config::UART_RX))
         .into_async()
 }
 

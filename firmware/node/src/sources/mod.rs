@@ -33,9 +33,9 @@ pub struct Hardware {
     /// The Pyromat's CAN bus, listen-only.
     #[cfg(feature = "source-pyromat")]
     pub can: esp_hal::twai::Twai<'static, esp_hal::Async>,
-    /// The UART to the M-Bus master circuit, both directions.
+    /// The UART to the heat meter's module slot, both directions.
     #[cfg(feature = "source-heatmeter")]
-    pub mbus: esp_hal::uart::Uart<'static, esp_hal::Async>,
+    pub heatmeter_uart: esp_hal::uart::Uart<'static, esp_hal::Async>,
 }
 
 /// Spawns the task of each source the node runs. A deep-sleep node runs no
@@ -56,5 +56,5 @@ pub fn spawn_all(spawner: Spawner, hardware: Hardware) {
     #[cfg(feature = "source-pyromat")]
     spawner.spawn(pyromat::task(hardware.can).unwrap());
     #[cfg(feature = "source-heatmeter")]
-    spawner.spawn(heatmeter::task(hardware.mbus).unwrap());
+    spawner.spawn(heatmeter::task(hardware.heatmeter_uart).unwrap());
 }

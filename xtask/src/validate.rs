@@ -129,17 +129,21 @@ fn sources_have_pins(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Vec
             continue;
         };
         for source in node.sources.keys() {
-            // The pin group the source needs, and whether the board has it.
-            let (group, found) = match source {
-                Source::Battery => ("battery", board.battery.is_some()),
-                Source::Ds18b20 => ("onewire", !board.onewire.is_empty()),
-                Source::Eder => ("uart", board.uart.is_some()),
-                Source::Pyromat => ("can", board.can.is_some()),
-                Source::Heatmeter => ("mbus", board.mbus.is_some()),
+            // The pins the source needs, and whether the board has them.
+            let (needs, found) = match source {
+                Source::Battery => ("`battery` pins", board.battery.is_some()),
+                Source::Ds18b20 => ("`onewire` pins", !board.onewire.is_empty()),
+                Source::Eder => ("`uart` pins", board.uart.is_some()),
+                Source::Pyromat => ("`can` pins", board.can.is_some()),
+                // It sends requests to the meter, too.
+                Source::Heatmeter => (
+                    "`uart` pins with `tx`",
+                    board.uart.as_ref().is_some_and(|uart| uart.tx.is_some()),
+                ),
             };
             if !found {
                 errors.push(format!(
-                    "node `{name}`: source `{}` needs `{group}` pins, but board `{}` has none",
+                    "node `{name}`: source `{}` needs {needs}, but board `{}` has none",
                     source.name(),
                     node.board
                 ));
@@ -151,7 +155,8 @@ fn sources_have_pins(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Vec
 
 /// A node with a listening source (eder, pyromat) or a heatmeter is
 /// `always-on`: a sleeping node would miss what a listening source's device
-/// sends, and the heat meter's M-Bus needs the node's power.
+/// sends, and the heatmeter polls from the main core, which deep sleep keeps
+/// asleep.
 fn sources_need_always_on(nodes: &NodesFile) -> Vec<String> {
     let mut errors = Vec::new();
     for (name, node) in &nodes.nodes {
@@ -765,14 +770,20 @@ mod tests {
     }
 
     #[test]
-    fn heatmeter_needs_mbus_pins() {
+    fn heatmeter_needs_uart_with_tx() {
         let boards: BTreeMap<String, Board> = toml::from_str(
             r#"
-            [with-mbus]
+            [with-tx]
             chip = "esp32c6"
             radio = "sx127x"
             lora = { sck = 20, mosi = 19, miso = 18, cs = 21, rst = 22 }
-            mbus = { tx = 16, rx = 17 }
+            uart = { tx = 6, rx = 7 }
+
+            [rx-only]
+            chip = "esp32c6"
+            radio = "sx127x"
+            lora = { sck = 20, mosi = 19, miso = 18, cs = 21, rst = 22 }
+            uart = { rx = 7 }
 
             [without]
             chip = "esp32c6"
@@ -784,13 +795,19 @@ mod tests {
         let nodes = nodes(
             r#"
             reserved_node_ids = []
-            nodes.good = { board = "with-mbus", node_id = 100, power = "always-on", heartbeat = 60, min_interval = 10, sources.heatmeter = {} }
-            nodes.bad = { board = "without", node_id = 101, power = "always-on", heartbeat = 60, min_interval = 10, sources.heatmeter = {} }
+            nodes.good = { board = "with-tx", node_id = 100, power = "always-on", heartbeat = 60, min_interval = 10, sources.heatmeter = {} }
+            nodes.listens = { board = "rx-only", node_id = 101, power = "always-on", heartbeat = 60, min_interval = 10, sources.heatmeter = {} }
+            nodes.none = { board = "without", node_id = 102, power = "always-on", heartbeat = 60, min_interval = 10, sources.heatmeter = {} }
             "#,
         );
         assert_eq!(
             sources_have_pins(&boards, &nodes),
-            ["node `bad`: source `heatmeter` needs `mbus` pins, but board `without` has none"]
+            [
+                "node `listens`: source `heatmeter` needs `uart` pins with `tx`, \
+                 but board `rx-only` has none",
+                "node `none`: source `heatmeter` needs `uart` pins with `tx`, \
+                 but board `without` has none",
+            ]
         );
     }
 
@@ -846,8 +863,8 @@ mod tests {
                  so it needs power = \"always-on\"",
                 "node `sleepy`: source `pyromat` listens for data its device sends on its own, \
                  so it needs power = \"always-on\"",
-                "node `sleepy`: source `heatmeter` powers the meter's M-Bus and polls it, \
-                 so it needs power = \"always-on\"",
+                "node `sleepy`: source `heatmeter` polls the meter from the main core, \
+                 which a deep-sleep node keeps asleep, so it needs power = \"always-on\"",
             ]
         );
     }

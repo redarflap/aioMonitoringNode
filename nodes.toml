@@ -74,7 +74,7 @@ heartbeat = 300      # s
 min_interval = 30    # s
 sources.pyromat = {}
 
-# The heat meter over M-Bus: the node powers the bus and polls the meter every min_interval.
+# The heat meter, a SensoStar U: the node polls it through its module slot every min_interval.
 [nodes.heatmeter]
 board = "c6-dev"
 node_id = 5

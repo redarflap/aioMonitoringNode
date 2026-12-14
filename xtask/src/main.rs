@@ -126,13 +126,13 @@ fn check() -> Result<(), String> {
             println!("    onewire: {:?}", board.onewire);
         }
         if let Some(uart) = &board.uart {
-            println!("    uart: rx={}", uart.rx);
+            match uart.tx {
+                Some(tx) => println!("    uart: tx={tx} rx={}", uart.rx),
+                None => println!("    uart: rx={}", uart.rx),
+            }
         }
         if let Some(can) = &board.can {
             println!("    can: tx={} rx={}", can.tx, can.rx);
-        }
-        if let Some(mbus) = &board.mbus {
-            println!("    mbus: tx={} rx={}", mbus.tx, mbus.rx);
         }
     }
 
