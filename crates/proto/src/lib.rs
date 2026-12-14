@@ -9,11 +9,13 @@ use heapless::{CapacityError, Vec};
 mod battery;
 mod ds18b20;
 mod eder;
+mod heatmeter;
 mod pyromat;
 
 pub use battery::Battery;
 pub use ds18b20::{Ds18b20, InsertError, Reading};
 pub use eder::Eder;
+pub use heatmeter::Heatmeter;
 pub use pyromat::Pyromat;
 
 /// The most bytes a LoRa packet can carry.
@@ -305,6 +307,7 @@ mod tests {
         assert_valid_fields(Battery::FIELDS);
         assert_valid_fields(Eder::FIELDS);
         assert_valid_fields(Pyromat::FIELDS);
+        assert_valid_fields(Heatmeter::FIELDS);
         assert_valid_fields(<Ds18b20>::FIELDS);
         let group = <Ds18b20>::GROUP.unwrap();
         assert_valid_fields(group.fields);
@@ -440,6 +443,7 @@ mod tests {
         assert_eq!(Fill::<0xF0>::THRESHOLDS, 0);
         assert_eq!(Battery::THRESHOLDS, 1);
         assert_eq!(Eder::THRESHOLDS, 18);
+        assert_eq!(Heatmeter::THRESHOLDS, 7);
         // No fixed fields, one group field.
         assert_eq!(<Ds18b20>::THRESHOLDS, 1);
     }
