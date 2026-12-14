@@ -11,7 +11,7 @@ One `no_std` Rust codebase for the LoRa monitoring nodes of a home heating setup
 - **temp-station:** DS18B20 sensors, battery-powered, mostly in deep sleep.
 - **eder-gateway:** Eder MultiControl pressure-maintenance unit, over UART.
 - **pyromat-gateway:** Köb Pyromat ECO wood boiler, over CAN.
-- **heat meter:** Allmess heat meter, over wired M-Bus (new, no legacy project to replace).
+- **heat meter:** Engelmann SensoStar U, over the UART of its module slot (new, no legacy project to replace).
 
 OpenMQTTGateway receives the packets, Node-RED decodes them for Home Assistant. Long-term, HA creates a device with sensors for every node automatically; one node can feed several devices, and one device can combine several nodes.
 

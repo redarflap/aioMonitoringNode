@@ -7,6 +7,36 @@ What to build next, simplest first. `ARCHITECTURE.md` has the target design.
 - "Decide first" items need the user's answer before any code.
 - For now only the firmware gets developed; all hardware tests come at the end. A step is checked with host tests and builds, and anything that needs a board goes straight to "Open hardware checks" instead of becoming a sub-step.
 
+## 7b. Heat meter: the SensoStar U instead of the Allmess
+
+The heat meter will be an Engelmann SensoStar U with a module slot ("Modul" on the top edge of its front cover). The node takes a communication module's place on the meter's internal 12-pin connector and talks plain UART to it: 2400 baud 8E1, at the meter's logic level. There's no M-Bus master circuit and no bus voltage. On that UART the meter speaks M-Bus frames, but it wants Engelmann's own requests, the ones [esphome-sensostar](https://github.com/STB3/esphome-sensostar) (MIT) recorded from an original module. Everything that only served wired M-Bus or the Allmess goes.
+
+Decided:
+- **Requests:** 5 setup frames, then one poll frame per read, byte for byte as esphome-sensostar sends them. Nobody knows what the bytes mean. The meter answers a setup frame with `E5` or a frame, and the poll with its data (RSP_UD, CI 72). Leave 20 ms after an answer before the next request; give up 2 s after a request's end.
+- **When to set up:** after boot and after every failed poll, so a meter reset or a replugged cable fixes itself.
+- **Kind 5:** `status` (the M-Bus header's status bits) becomes `errors`, the meter's error-flag record (VIF `FD 17`). Its bits, as esphome-sensostar reads them: `sensor1_break` 0, `sensor1_short` 1, `sensor2_break` 2, `sensor2_short` 3, `flow_error` 4, `electronics_error` 5, `reset` 6, `battery_low` 7. 0xFF stays the missing value: a sensor can't be broken and shorted at once.
+- **Parser:** the record walk stays generic, because the SensoStar sends standard records in kWh or MWh, depending on its setup. The header's status byte isn't read any more.
+- **Names:** `crates/mbus` becomes `crates/sensostar`.
+- **Pins:** the board's `mbus` pins become `uart = { rx, tx }`, where `tx` is optional: eder leaves it out, heatmeter needs it. `c6-dev` gets placeholder pins away from GPIO 16, because UART0's boot log would go into the meter.
+
+Sub-steps:
+1. **Kind 5's error flags.**
+   - `crates/proto/src/heatmeter.rs`: `status` becomes `errors` with the 8 bits. `crates/mbus` reads them from the `FD 17` record instead of the header.
+   - Regenerate `schemas.json`, and update the decoder test, the firmware's log line and ARCHITECTURE's kind 5 row.
+   - **Check:** `cargo test`, `cargo xtask schemas`, `node --test decoder/decode.test.js`, `cargo xtask build heatmeter`. **Commit.**
+2. **SensoStar requests.**
+   - `crates/mbus` becomes `crates/sensostar`. The setup and poll frames replace `snd_nke`/`req_ud2`, and `Reply` also notices an `E5`. The wired bus's ack timeout and turnaround go.
+   - The firmware task sets the meter up, then polls it. The power-up wait goes.
+   - **Check:** `cargo test -p sensostar`, the RISC-V library build, `cargo xtask build heatmeter`, `cargo xtask clippy heatmeter`. **Commit.**
+3. **Pins.**
+   - `mbus` becomes `uart.tx` (xtask, `boards.toml`, firmware, `.vscode/settings.json`). `c6-dev` gets placeholder UART pins.
+   - New reason why heatmeter needs `always-on`.
+   - **Check:** `cargo test -p xtask`, `cargo xtask check`, `cargo xtask build --all`. **Commit.**
+4. **Wrap up.**
+   - Update the CLAUDE.md goal line and ARCHITECTURE.
+   - Rewrite the heat meter's open hardware checks for the SensoStar, then delete this step.
+   - **Check:** `git grep -i -E "m-bus|mbus|allmess"` finds only the M-Bus frame format. Everything builds and passes. **Commit.**
+
 ## 8. Reflash the legacy nodes
 
 - temp-stations = `battery` + `ds18b20`, deep sleep. The gateways are in `nodes.toml` already: `eder-gateway` and `pyromat-gateway` (set the real pins of `pyromat-s3` first).
