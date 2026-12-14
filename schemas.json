@@ -328,6 +328,22 @@
       "sources": [
         "battery"
       ]
+    },
+    "102": {
+      "name": "dev-c6-sleep",
+      "heartbeat": 600,
+      "sources": [
+        "ds18b20",
+        "battery"
+      ]
+    },
+    "103": {
+      "name": "dev-s3-sleep",
+      "heartbeat": 600,
+      "sources": [
+        "ds18b20",
+        "battery"
+      ]
     }
   },
   "devices": {},

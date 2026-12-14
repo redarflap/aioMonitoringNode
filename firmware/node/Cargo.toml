@@ -24,6 +24,9 @@ esp32s3 = [
 # The radio chip is picked the same way, from the board's `radio`.
 sx126x = []
 sx127x = []
+# The node's power mode is `deep-sleep`: the coprocessor polls the DS18B20s,
+# and the HP core wakes only to send. Without it, the node is always on.
+deep-sleep = []
 # One feature per source. The xtask turns the node's `sources` into these.
 source-battery = []
 source-ds18b20 = ["onewire", "dep:ds18b20"]

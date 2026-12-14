@@ -39,6 +39,25 @@ heartbeat = 60       # s, short for testing
 min_interval = 10    # s
 sources.battery = {}
 
+# The deep-sleep test nodes: the coprocessor polls the DS18B20s, the HP core wakes only to send.
+[nodes.dev-c6-sleep]
+board = "c6-dev"
+node_id = 102
+power = "deep-sleep"
+heartbeat = 600      # s
+min_interval = 60    # s: also how often the coprocessor polls
+sources.battery = {}
+sources.ds18b20 = { max_per_bus = 3 }
+
+[nodes.dev-s3-sleep]
+board = "t3s3"
+node_id = 103
+power = "deep-sleep"
+heartbeat = 600      # s
+min_interval = 60    # s: also how often the coprocessor polls
+sources.battery = {}
+sources.ds18b20 = { max_per_bus = 3 }
+
 [nodes.eder-gateway]
 board = "feather-s3"
 node_id = 3
