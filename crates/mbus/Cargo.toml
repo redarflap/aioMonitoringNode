@@ -1,0 +1,8 @@
+[package]
+name = "mbus"
+version = "0.1.0"
+edition.workspace = true
+
+[dependencies]
+# A meter's reply turns into kind 5's section.
+proto = { path = "../proto" }
