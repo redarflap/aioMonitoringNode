@@ -4,3 +4,12 @@ version = "0.1.0"
 edition.workspace = true
 
 [dependencies]
+ds18b20 = { path = "../ds18b20" }
+onewire = { path = "../onewire" }
+# The send policy, which the coprocessor runs.
+policy = { path = "../policy" }
+
+[dev-dependencies]
+ds18b20 = { path = "../ds18b20", features = ["fake"] }
+# Only for the size of the largest packet.
+proto = { path = "../proto" }
