@@ -4,7 +4,10 @@
 //! The coprocessor polls the DS18B20s and runs the send policy. The HP core
 //! reloads it on every wake, which clears the coprocessor's RAM, so the
 //! coprocessor keeps all its state in this block. The HP core copies the
-//! block out before the reload and writes it back afterwards.
+//! block out before the reload and writes it back afterwards. The block also
+//! carries the node's values the coprocessor needs (intervals, threshold,
+//! 1-Wire pins), so the coprocessor program is the same for every node of a
+//! chip.
 //!
 //! The block lives at a fixed address at the top of the coprocessor's RAM
 //! (see [`address`]). It holds only integers and arrays of them, in a
@@ -37,6 +40,17 @@ pub mod address {
     pub const S3_ULP: usize = 0x2000 - super::SIZE;
 }
 
+/// The most sensors a [`Block`] has room for: as many as a packet can carry.
+/// The xtask keeps every node at or below it.
+pub const CAPACITY: usize = 63;
+
+/// The most 1-Wire buses a [`Block`] has room for. The C6's LP core reaches
+/// only 8 pins anyway.
+pub const MAX_BUSES: usize = 8;
+
+/// The block of every deep-sleep node.
+pub type Block = Shared<CAPACITY>;
+
 /// No temperature: the sensor gave no valid reading, or wasn't in the last
 /// packet.
 pub const NO_TEMP: i16 = i16::MIN;
@@ -52,8 +66,8 @@ const READ: u8 = 1;
 /// Sleep `sleep_left_ms` more, then poll.
 const WAIT: u8 = 2;
 
-/// The block, with room for `N` sensors: the node's 1-Wire buses ×
-/// `max_per_bus`.
+/// The block, with room for `N` sensors. The firmware uses [`Block`]; tests
+/// use smaller ones.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Shared<const N: usize> {
@@ -64,8 +78,13 @@ pub struct Shared<const N: usize> {
     since_send_ms: u32,
     /// What's left of a sleep that is longer than the timer allows at once.
     sleep_left_ms: u32,
+    config: Config,
     /// `N`, so that a block of a firmware with another `N` isn't trusted.
     capacity: u8,
+    /// How many 1-Wire buses the board has: the used part of `pins`.
+    bus_count: u8,
+    /// The GPIO of each 1-Wire bus, in `boards.toml` order.
+    pins: [u8; MAX_BUSES],
     /// How many sensors the boot search found: the used part of the arrays.
     count: u8,
     /// [`POLL`], [`READ`] or [`WAIT`].
@@ -88,19 +107,38 @@ pub struct Shared<const N: usize> {
     last_sent: [i16; N],
 }
 
-/// The node's values from `nodes.toml`, and the chip's timer limit. Both
-/// cores build it from the same `AIO_*` vars.
+/// The node's values from `nodes.toml` that the coprocessor needs.
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct Config {
-    pub min_interval_s: u32,
-    pub heartbeat_s: u32,
-    /// The `temp` threshold of `ds18b20`, in 1/16 °C. `None` never triggers
-    /// a packet, but a sensor that appears or disappears always does.
-    pub threshold: Option<u32>,
-    /// The longest sleep the coprocessor's timer can do at once, in ms.
-    pub max_sleep_ms: u32,
+    min_interval_s: u32,
+    heartbeat_s: u32,
+    /// See [`Config::threshold`]; only if `has_threshold` is 1.
+    threshold: u32,
+    has_threshold: u8,
 }
 
 impl Config {
+    /// `threshold` is the `temp` threshold of `ds18b20`, in 1/16 °C. `None`
+    /// never triggers a packet, but a sensor that appears or disappears
+    /// always does.
+    pub const fn new(min_interval_s: u32, heartbeat_s: u32, threshold: Option<u32>) -> Self {
+        let (threshold, has_threshold) = match threshold {
+            Some(threshold) => (threshold, 1),
+            None => (0, 0),
+        };
+        Self {
+            min_interval_s,
+            heartbeat_s,
+            threshold,
+            has_threshold,
+        }
+    }
+
+    fn threshold(&self) -> Option<u32> {
+        (self.has_threshold != 0).then_some(self.threshold)
+    }
+
     /// How long the coprocessor sleeps between the end of one poll and the
     /// start of the next, so that polls are `min_interval` apart.
     fn between_polls_ms(&self) -> u32 {
@@ -138,18 +176,27 @@ impl<const N: usize> Shared<N> {
     /// Fails the build if the block doesn't fit into [`SIZE`].
     const FITS: () = assert!(core::mem::size_of::<Self>() <= SIZE);
 
-    /// An empty block for a cold boot: no sensors, nothing sent yet, poll
-    /// right away.
-    pub const fn new() -> Self {
+    /// An empty block for a cold boot: no sensors yet, nothing sent yet,
+    /// poll right away. `pins` are the 1-Wire buses' GPIOs.
+    ///
+    /// # Panics
+    ///
+    /// If there are more than [`MAX_BUSES`] pins.
+    pub fn new(config: Config, pins: &[u8]) -> Self {
         #[allow(clippy::let_unit_value, reason = "evaluates the build-time check")]
         let () = Self::FITS;
+        assert!(pins.len() <= MAX_BUSES, "more 1-Wire buses than MAX_BUSES");
+        let mut padded = [0; MAX_BUSES];
+        padded[..pins.len()].copy_from_slice(pins);
         Self {
             magic: MAGIC,
             since_send_ms: 0,
             sleep_left_ms: 0,
-            // The xtask keeps N far below 256: a packet has room for 63
-            // sensors.
+            config,
+            // N is at most CAPACITY in the firmware.
             capacity: N as u8,
+            bus_count: pins.len() as u8,
+            pins: padded,
             count: 0,
             phase: POLL,
             tried: 0,
@@ -181,8 +228,14 @@ impl<const N: usize> Shared<N> {
     pub fn is_valid(&self) -> bool {
         self.magic == MAGIC
             && usize::from(self.capacity) == N
+            && usize::from(self.bus_count) <= MAX_BUSES
             && usize::from(self.count) <= N
             && self.phase <= WAIT
+    }
+
+    /// The GPIO of each 1-Wire bus, in `boards.toml` order.
+    pub fn pins(&self) -> &[u8] {
+        &self.pins[..usize::from(self.bus_count).min(MAX_BUSES)]
     }
 
     /// Whether the coprocessor woke the HP core to send a packet.
@@ -209,7 +262,7 @@ impl<const N: usize> Shared<N> {
     /// out again after `min_interval`; the heartbeat counts from it too.
     /// The restarted coprocessor first sleeps, so that its next poll is
     /// `min_interval` away.
-    pub fn sent(&mut self, ok: bool, config: &Config) {
+    pub fn sent(&mut self, ok: bool) {
         if ok {
             self.last_sent = self.temps;
             self.sent = 1;
@@ -218,7 +271,7 @@ impl<const N: usize> Shared<N> {
         self.since_send_ms = 0;
         self.wants_packet = 0;
         self.phase = WAIT;
-        self.sleep_left_ms = config.between_polls_ms();
+        self.sleep_left_ms = self.config.between_polls_ms();
     }
 }
 
@@ -227,12 +280,15 @@ impl<const N: usize> Shared<N> {
     /// One wake of the coprocessor. Either it starts a conversion on every
     /// bus with sensors and sleeps through it, or it reads the sensors and
     /// decides with the send policy, or it sleeps on until the next poll.
-    pub fn step<B: Bus>(&mut self, buses: &mut [B], config: &Config) -> Action {
+    /// `buses` are the buses on [`Shared::pins`], in that order.
+    /// `max_sleep_ms` is the longest sleep the coprocessor's timer can do at
+    /// once.
+    pub fn step<B: Bus>(&mut self, buses: &mut [B], max_sleep_ms: u32) -> Action {
         if self.phase == READ {
-            return self.read(buses, config);
+            return self.read(buses, max_sleep_ms);
         }
         if self.phase == WAIT && self.sleep_left_ms > 0 {
-            let ms = self.sleep_left_ms.min(config.max_sleep_ms.max(1));
+            let ms = self.sleep_left_ms.min(max_sleep_ms.max(1));
             self.sleep_left_ms -= ms;
             return self.sleep(ms);
         }
@@ -249,7 +305,7 @@ impl<const N: usize> Shared<N> {
     }
 
     /// Reads every sensor, then asks the send policy.
-    fn read<B: Bus>(&mut self, buses: &mut [B], config: &Config) -> Action {
+    fn read<B: Bus>(&mut self, buses: &mut [B], max_sleep_ms: u32) -> Action {
         for i in 0..self.count() {
             self.temps[i] = NO_TEMP;
             let answered = self.answered[i] != 0;
@@ -268,13 +324,13 @@ impl<const N: usize> Shared<N> {
         }
 
         let policy = Policy {
-            min_interval_s: config.min_interval_s,
-            heartbeat_s: config.heartbeat_s,
+            min_interval_s: self.config.min_interval_s,
+            heartbeat_s: self.config.heartbeat_s,
         };
         let since_send_s = (self.tried != 0).then_some(self.since_send_ms / 1000);
         // Nothing sent yet counts as a change, so a failed first packet is
         // tried again after `min_interval`.
-        let changed = self.sent == 0 || self.changed(config.threshold);
+        let changed = self.sent == 0 || self.changed(self.config.threshold());
         match policy.decide(since_send_s, changed) {
             Decision::Send => {
                 self.wants_packet = 1;
@@ -285,8 +341,8 @@ impl<const N: usize> Shared<N> {
                 // The next poll decides again; the heartbeat is checked
                 // there too.
                 self.phase = WAIT;
-                self.sleep_left_ms = config.between_polls_ms();
-                self.step(buses, config)
+                self.sleep_left_ms = self.config.between_polls_ms();
+                self.step(buses, max_sleep_ms)
             }
         }
     }
@@ -314,12 +370,6 @@ impl<const N: usize> Shared<N> {
     }
 }
 
-impl<const N: usize> Default for Shared<N> {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -328,22 +378,23 @@ mod tests {
     const A: [u8; 6] = [0x6B, 0x13, 0x9D, 0x07, 0x00, 0x00];
     const B: [u8; 6] = [0x3F, 0xA2, 0x51, 0x0C, 0x00, 0x00];
 
-    const CONFIG: Config = Config {
-        min_interval_s: 60,
-        heartbeat_s: 600,
-        threshold: Some(7),
-        max_sleep_ms: 100_000,
-    };
+    const CONFIG: Config = Config::new(60, 600, Some(7));
+    /// The longest sleep of the timer in these tests.
+    const MAX_SLEEP: u32 = 100_000;
+
+    /// An empty block with two buses, on GPIO 3 and 4.
+    fn empty<const N: usize>() -> Shared<N> {
+        Shared::new(CONFIG, &[3, 4])
+    }
 
     fn sensor(serial: [u8; 6]) -> Sensor {
         Sensor::new(Rom::new(rom(serial)).unwrap()).unwrap()
     }
 
     #[test]
-    fn largest_block_fits() {
-        // The most sensors a packet can carry, so the most the xtask allows.
-        const MAX: usize = <proto::Ds18b20>::CAPACITY;
-        assert!(core::mem::size_of::<Shared<MAX>>() <= SIZE);
+    fn block_has_room_for_a_full_packet() {
+        assert_eq!(CAPACITY, <proto::Ds18b20>::CAPACITY);
+        assert!(core::mem::size_of::<Block>() <= SIZE);
     }
 
     #[test]
@@ -355,8 +406,9 @@ mod tests {
 
     #[test]
     fn new_block_is_valid_and_empty() {
-        let block = Shared::<4>::new();
+        let block = empty::<4>();
         assert!(block.is_valid());
+        assert_eq!(block.pins(), [3, 4]);
         assert!(!block.wants_packet());
         assert_eq!(block.count(), 0);
         assert_eq!(block.readings().count(), 0);
@@ -364,26 +416,30 @@ mod tests {
 
     #[test]
     fn other_bytes_are_no_block() {
-        let mut block = Shared::<4>::new();
+        let mut block = empty::<4>();
         block.magic = 0;
         assert!(!block.is_valid());
 
-        let mut block = Shared::<4>::new();
+        let mut block = empty::<4>();
         block.capacity = 3;
         assert!(!block.is_valid());
 
-        let mut block = Shared::<4>::new();
+        let mut block = empty::<4>();
         block.count = 5;
         assert!(!block.is_valid());
 
-        let mut block = Shared::<4>::new();
+        let mut block = empty::<4>();
         block.phase = 3;
+        assert!(!block.is_valid());
+
+        let mut block = empty::<4>();
+        block.bus_count = 9;
         assert!(!block.is_valid());
     }
 
     #[test]
     fn push_until_full() {
-        let mut block = Shared::<2>::new();
+        let mut block = empty::<2>();
         assert_eq!(block.push(0, &sensor(A)), Ok(()));
         assert_eq!(block.push(1, &sensor(B)), Ok(()));
         assert_eq!(block.push(1, &sensor(B)), Err(Full));
@@ -395,7 +451,7 @@ mod tests {
 
     #[test]
     fn readings_skip_sensors_without_a_temperature() {
-        let mut block = Shared::<3>::new();
+        let mut block = empty::<3>();
         block.push(0, &sensor(A)).unwrap();
         block.push(0, &sensor(B)).unwrap();
         block.temps[0] = NO_TEMP;
@@ -406,13 +462,13 @@ mod tests {
 
     #[test]
     fn sent_keeps_the_temperatures() {
-        let mut block = Shared::<2>::new();
+        let mut block = empty::<2>();
         block.push(0, &sensor(A)).unwrap();
         block.temps[0] = 344;
         block.wants_packet = 1;
         block.since_send_ms = 5000;
 
-        block.sent(true, &CONFIG);
+        block.sent(true);
         assert_eq!(block.last_sent, [344, NO_TEMP]);
         assert_eq!((block.tried, block.sent, block.wants_packet), (1, 1, 0));
         assert_eq!(block.since_send_ms, 0);
@@ -422,12 +478,12 @@ mod tests {
 
     #[test]
     fn failed_send_keeps_the_last_sent_temperatures() {
-        let mut block = Shared::<2>::new();
+        let mut block = empty::<2>();
         block.push(0, &sensor(A)).unwrap();
         block.temps[0] = 344;
         block.since_send_ms = 5000;
 
-        block.sent(false, &CONFIG);
+        block.sent(false);
         assert_eq!(block.last_sent, [NO_TEMP, NO_TEMP]);
         assert_eq!((block.tried, block.sent), (1, 0));
         // The heartbeat counts from the failed packet too.
@@ -455,7 +511,7 @@ mod tests {
     /// A cold-boot block with sensor A on bus 0 and B on bus 1, and the
     /// fake buses with them at these temperatures.
     fn cold_boot(a: i16, b: i16) -> (Shared<4>, [FakeBus; 2]) {
-        let mut block = Shared::new();
+        let mut block = empty();
         block.push(0, &sensor(A)).unwrap();
         block.push(1, &sensor(B)).unwrap();
         let buses = [
@@ -470,7 +526,7 @@ mod tests {
     fn until_wake(block: &mut Shared<4>, buses: &mut [FakeBus], limit: usize) -> Option<u32> {
         let mut slept = 0;
         for _ in 0..limit {
-            match block.step(buses, &CONFIG) {
+            match block.step(buses, MAX_SLEEP) {
                 Action::Sleep(ms) => slept += ms,
                 Action::WakeHp => return Some(slept),
             }
@@ -486,8 +542,8 @@ mod tests {
     #[test]
     fn first_poll_sends() {
         let (mut block, mut buses) = cold_boot(344, 480);
-        assert_eq!(block.step(&mut buses, &CONFIG), Action::Sleep(750));
-        assert_eq!(block.step(&mut buses, &CONFIG), Action::WakeHp);
+        assert_eq!(block.step(&mut buses, MAX_SLEEP), Action::Sleep(750));
+        assert_eq!(block.step(&mut buses, MAX_SLEEP), Action::WakeHp);
         assert!(block.wants_packet());
         assert_eq!(
             packet(&block),
@@ -497,13 +553,13 @@ mod tests {
 
     #[test]
     fn poll_converts_every_bus_with_sensors() {
-        let mut block = Shared::<4>::new();
+        let mut block = empty::<4>();
         block.push(1, &sensor(A)).unwrap();
         let mut buses = [
             FakeBus::new(vec![FakeSensor::new(rom(B), 0)]),
             FakeBus::new(vec![FakeSensor::new(rom(A), 0)]),
         ];
-        block.step(&mut buses, &CONFIG);
+        block.step(&mut buses, MAX_SLEEP);
         // Bus 0 has no sensor of the boot search, so it gets no Convert-T.
         assert!(buses[0].written.is_empty());
         assert_eq!(buses[1].written, [vec![0xCC, 0x44]]);
@@ -513,7 +569,7 @@ mod tests {
     fn steady_temperatures_wait_for_the_heartbeat() {
         let (mut block, mut buses) = cold_boot(344, 480);
         until_wake(&mut block, &mut buses, 2).unwrap();
-        block.sent(true, &CONFIG);
+        block.sent(true);
 
         // Polls every 60 s; the 10th is 600 s after the packet.
         let slept = until_wake(&mut block, &mut buses, 100).unwrap();
@@ -524,7 +580,7 @@ mod tests {
     fn change_after_min_interval_sends_at_the_next_poll() {
         let (mut block, mut buses) = cold_boot(344, 480);
         until_wake(&mut block, &mut buses, 2).unwrap();
-        block.sent(true, &CONFIG);
+        block.sent(true);
 
         // 0.4375 °C is no change; 0.5 °C is.
         buses[0].sensors[0].temp = 351;
@@ -538,46 +594,40 @@ mod tests {
 
     #[test]
     fn change_before_min_interval_waits_for_it() {
-        let config = Config {
-            min_interval_s: 60,
-            heartbeat_s: 600,
-            threshold: Some(7),
-            max_sleep_ms: 100_000,
-        };
         let (mut block, mut buses) = cold_boot(344, 480);
         until_wake(&mut block, &mut buses, 2).unwrap();
-        block.sent(true, &config);
+        block.sent(true);
         // The HP core took long to send: the restarted coprocessor reads
         // the change when only 30 s counted since the packet.
         buses[0].sensors[0].temp = 400;
         block.phase = POLL;
-        assert_eq!(block.step(&mut buses, &config), Action::Sleep(750));
+        assert_eq!(block.step(&mut buses, MAX_SLEEP), Action::Sleep(750));
         block.since_send_ms = 30_000;
-        assert_eq!(block.step(&mut buses, &config), Action::Sleep(59_250));
+        assert_eq!(block.step(&mut buses, MAX_SLEEP), Action::Sleep(59_250));
         // The next poll sends it.
-        assert_eq!(block.step(&mut buses, &config), Action::Sleep(750));
-        assert_eq!(block.step(&mut buses, &config), Action::WakeHp);
+        assert_eq!(block.step(&mut buses, MAX_SLEEP), Action::Sleep(750));
+        assert_eq!(block.step(&mut buses, MAX_SLEEP), Action::WakeHp);
     }
 
     #[test]
     fn sensor_that_leaves_and_comes_back() {
         let (mut block, mut buses) = cold_boot(344, 480);
         until_wake(&mut block, &mut buses, 2).unwrap();
-        block.sent(true, &CONFIG);
+        block.sent(true);
 
         // B is unplugged: a change, and the packet leaves it out.
         let b = buses[1].sensors.pop().unwrap();
         until_wake(&mut block, &mut buses, 4).unwrap();
         assert_eq!(packet(&block), [(sensor(A).id(), 344)]);
-        block.sent(true, &CONFIG);
+        block.sent(true);
 
         // B comes back after the Convert-T, with its power-on 85 °C. Its
         // "answered" flag lives in the block, so it survives the restart
         // after the packet, and the 85 °C is skipped.
         until_wake(&mut block, &mut buses, 1); // the WAIT
-        assert_eq!(block.step(&mut buses, &CONFIG), Action::Sleep(750));
+        assert_eq!(block.step(&mut buses, MAX_SLEEP), Action::Sleep(750));
         buses[1].sensors.push(FakeSensor::new(b.rom, b.temp));
-        assert_eq!(block.step(&mut buses, &CONFIG), Action::Sleep(59_250));
+        assert_eq!(block.step(&mut buses, MAX_SLEEP), Action::Sleep(59_250));
         assert_eq!(block.temps[1], NO_TEMP);
 
         // The next poll converts it: B is back, which is a change.
@@ -592,25 +642,21 @@ mod tests {
     fn failed_send_tries_again_after_min_interval() {
         let (mut block, mut buses) = cold_boot(344, 480);
         until_wake(&mut block, &mut buses, 2).unwrap();
-        block.sent(false, &CONFIG);
+        block.sent(false);
         // Nothing went out yet, which counts as a change.
         assert_eq!(until_wake(&mut block, &mut buses, 10), Some(60_000));
     }
 
     #[test]
     fn long_sleeps_are_split() {
-        let config = Config {
-            min_interval_s: 300,
-            heartbeat_s: 3600,
-            threshold: Some(7),
-            max_sleep_ms: 100_000,
-        };
-        let (mut block, mut buses) = cold_boot(344, 480);
-        block.step(&mut buses, &config);
-        block.step(&mut buses, &config);
-        block.sent(true, &config);
+        let mut block = Shared::<4>::new(Config::new(300, 3600, Some(7)), &[3]);
+        block.push(0, &sensor(A)).unwrap();
+        let mut buses = [FakeBus::new(vec![FakeSensor::new(rom(A), 344)])];
+        block.step(&mut buses, MAX_SLEEP);
+        block.step(&mut buses, MAX_SLEEP);
+        block.sent(true);
         // 300 s between polls: 299.25 s of sleep in 3 parts, then the poll.
-        let sleeps: Vec<_> = (0..5).map(|_| block.step(&mut buses, &config)).collect();
+        let sleeps: Vec<_> = (0..5).map(|_| block.step(&mut buses, MAX_SLEEP)).collect();
         assert_eq!(
             sleeps,
             [
@@ -625,10 +671,10 @@ mod tests {
 
     #[test]
     fn node_without_sensors_still_sends_its_heartbeat() {
-        let mut block = Shared::<4>::new();
+        let mut block = Shared::<4>::new(CONFIG, &[3]);
         let mut buses = [FakeBus::new(vec![])];
         assert_eq!(until_wake(&mut block, &mut buses, 2), Some(750));
-        block.sent(true, &CONFIG);
+        block.sent(true);
         assert_eq!(until_wake(&mut block, &mut buses, 100), Some(600_000));
         assert_eq!(packet(&block), []);
     }
