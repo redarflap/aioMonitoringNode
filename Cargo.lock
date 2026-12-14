@@ -1469,6 +1469,7 @@ dependencies = [
  "heapless 0.9.3",
  "lora-phy",
  "lp-shared",
+ "mbus",
  "onewire",
  "policy",
  "proto",

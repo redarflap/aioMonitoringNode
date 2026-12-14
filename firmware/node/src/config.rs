@@ -6,13 +6,16 @@ use proto::Battery;
 use proto::Ds18b20;
 #[cfg(feature = "source-eder")]
 use proto::Eder;
+#[cfg(feature = "source-heatmeter")]
+use proto::Heatmeter;
 #[cfg(feature = "source-pyromat")]
 use proto::Pyromat;
 #[cfg(any(
     feature = "source-battery",
     feature = "source-ds18b20",
     feature = "source-eder",
-    feature = "source-pyromat"
+    feature = "source-pyromat",
+    feature = "source-heatmeter"
 ))]
 use proto::Section;
 
@@ -181,6 +184,16 @@ pub const CAN_RX: u8 = parse_u8(env!("AIO_PIN_CAN_RX"));
 #[cfg(feature = "source-pyromat")]
 pub const PYROMAT_THRESHOLDS: [Option<u32>; Pyromat::THRESHOLDS] =
     parse_list(env!("AIO_THRESHOLDS_PYROMAT"));
+
+/// The GPIOs to the M-Bus master circuit of the heat meter's bus.
+#[cfg(feature = "source-heatmeter")]
+pub const MBUS_TX: u8 = parse_u8(env!("AIO_PIN_MBUS_TX"));
+#[cfg(feature = "source-heatmeter")]
+pub const MBUS_RX: u8 = parse_u8(env!("AIO_PIN_MBUS_RX"));
+/// One threshold per field of `Heatmeter::FIELDS`, like `BATTERY_THRESHOLDS`.
+#[cfg(feature = "source-heatmeter")]
+pub const HEATMETER_THRESHOLDS: [Option<u32>; Heatmeter::THRESHOLDS] =
+    parse_list(env!("AIO_THRESHOLDS_HEATMETER"));
 
 /// SX126x only: the voltage in mV that the radio feeds its TCXO.
 /// `None` when the board has no TCXO.

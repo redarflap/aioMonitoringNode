@@ -121,6 +121,8 @@ mod always_on {
                 eder: crate::sources::eder::LATEST.lock(core::cell::Cell::get)?,
                 #[cfg(feature = "source-pyromat")]
                 pyromat: crate::sources::pyromat::LATEST.lock(core::cell::Cell::get)?,
+                #[cfg(feature = "source-heatmeter")]
+                heatmeter: crate::sources::heatmeter::LATEST.lock(core::cell::Cell::get)?,
                 #[cfg(feature = "source-ds18b20")]
                 ds18b20: crate::sources::ds18b20::LATEST.lock(|latest| latest.borrow().clone())?,
             })
@@ -150,6 +152,13 @@ mod always_on {
             {
                 return true;
             }
+            #[cfg(feature = "source-heatmeter")]
+            if self
+                .heatmeter
+                .changed(&last.heatmeter, &config::HEATMETER_THRESHOLDS)
+            {
+                return true;
+            }
             #[cfg(feature = "source-ds18b20")]
             if self
                 .ds18b20
@@ -170,6 +179,8 @@ pub struct Snapshot {
     pub eder: proto::Eder,
     #[cfg(feature = "source-pyromat")]
     pub pyromat: proto::Pyromat,
+    #[cfg(feature = "source-heatmeter")]
+    pub heatmeter: proto::Heatmeter,
     #[cfg(feature = "source-ds18b20")]
     pub ds18b20: crate::sources::ds18b20::Section,
 }
@@ -189,6 +200,8 @@ impl Snapshot {
         push(&mut packet, &self.eder);
         #[cfg(feature = "source-pyromat")]
         push(&mut packet, &self.pyromat);
+        #[cfg(feature = "source-heatmeter")]
+        push(&mut packet, &self.heatmeter);
         #[cfg(feature = "source-ds18b20")]
         push(&mut packet, &self.ds18b20);
         packet

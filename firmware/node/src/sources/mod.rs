@@ -8,11 +8,17 @@ pub mod battery;
 pub mod ds18b20;
 #[cfg(feature = "source-eder")]
 pub mod eder;
+#[cfg(feature = "source-heatmeter")]
+pub mod heatmeter;
 #[cfg(feature = "source-pyromat")]
 pub mod pyromat;
 
 #[cfg(not(feature = "deep-sleep"))]
 use embassy_executor::Spawner;
+
+// The xtask rejects such a node already; this only makes the error clear.
+#[cfg(all(feature = "source-eder", feature = "source-heatmeter"))]
+compile_error!("eder and heatmeter both use UART1, so a node can run only one of them");
 
 /// What the board hands over for the sources, ready to use.
 pub struct Hardware {
@@ -27,6 +33,9 @@ pub struct Hardware {
     /// The Pyromat's CAN bus, listen-only.
     #[cfg(feature = "source-pyromat")]
     pub can: esp_hal::twai::Twai<'static, esp_hal::Async>,
+    /// The UART to the M-Bus master circuit, both directions.
+    #[cfg(feature = "source-heatmeter")]
+    pub mbus: esp_hal::uart::Uart<'static, esp_hal::Async>,
 }
 
 /// Spawns the task of each source the node runs. A deep-sleep node runs no
@@ -46,4 +55,6 @@ pub fn spawn_all(spawner: Spawner, hardware: Hardware) {
     spawner.spawn(eder::task(hardware.uart).unwrap());
     #[cfg(feature = "source-pyromat")]
     spawner.spawn(pyromat::task(hardware.can).unwrap());
+    #[cfg(feature = "source-heatmeter")]
+    spawner.spawn(heatmeter::task(hardware.mbus).unwrap());
 }
