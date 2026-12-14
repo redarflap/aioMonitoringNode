@@ -1327,6 +1327,12 @@ dependencies = [
 [[package]]
 name = "lp-shared"
 version = "0.1.0"
+dependencies = [
+ "ds18b20",
+ "onewire",
+ "policy",
+ "proto",
+]
 
 [[package]]
 name = "matchers"
