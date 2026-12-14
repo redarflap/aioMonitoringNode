@@ -7,35 +7,6 @@ What to build next, simplest first. `ARCHITECTURE.md` has the target design.
 - "Decide first" items need the user's answer before any code.
 - For now only the firmware gets developed; all hardware tests come at the end. A step is checked with host tests and builds, and anything that needs a board goes straight to "Open hardware checks" instead of becoming a sub-step.
 
-## 7. `heatmeter`: the Allmess heat meter over M-Bus
-
-The node is the M-Bus master: it powers the bus and asks, the meter answers. Wired M-Bus over a UART at 2400 baud, 8E1, as in the `heatingCircuitMonitor` draft (UART1, TX 16, RX 17; it got as far as sending `SND_NKE`). The source is `heatmeter`, not `allmess`: the meter's data records are standard (EN 13757-3), so any M-Bus heat meter works.
-
-Decided:
-
-- **Generic, no meter model yet.** `crates/mbus` follows EN 13757-3, tested with two real heat-meter replies from libmbus's test frames (Kamstrup Multical 601, Landis+Gyr Ultraheat T230). Which records the Allmess really sends, how often it updates them and whether it limits readouts goes to "Open hardware checks". There, the node logs its first reply as hex, which then becomes a test.
-- **Kind 5** as in "Kinds" in `ARCHITECTURE.md`: `energy`, `volume`, `power`, `flow`, `temp_flow`, `temp_return` and the reply's `status` flags, 17 bytes. Left out: ΔT (= flow − return, HA can compute it), serial number, date, and stored values like last year's energy.
-- **One meter per bus,** asked at address 0xFE (whichever meter is there answers): nothing to configure.
-- **Plain UART levels and an always-powered bus.** The schematic isn't at hand. If the meter never answers, the hardware check says to try inverting TX/RX (esp-hal can do that in software).
-
-How it works:
-
-- **Every poll is a reset plus a request:** `SND_NKE` (the meter acks with `E5`), then `REQ_UD2` with FCB = 1 (`10 7B FE 79 16`). Not "`SND_NKE` once at boot": a meter that follows the standard repeats its last reply unless FCB toggles, and one with a multi-part reply would hand out the next part at each poll. After `SND_NKE` the first request must have FCB = 1 (m-bus.com, data link layer, 5.4), so a reset before each poll always gets the first part, which holds the current values, and the node keeps no state.
-- **Every `min_interval`** the task polls, stores the section and wakes the report task; the send policy decides what goes out. No reply or a bad one: one retry, then `Heatmeter::MISSING`, so HA shows unknown instead of old values.
-- **Picking the values:** only current values count: function "instantaneous", storage 0, tariff 0, subunit 0, a primary VIF without VIFE. The first matching record per field wins. Integers (signed) and BCD (with the `F` sign nibble) are scaled to wire units with integers, cut off like the meter's display; a value that doesn't fit its type is missing. Floats, plain-text VIFs and manufacturer data end the walk: what was found so far is kept.
-- **The node is the M-Bus master:** it powers the bus, so `heatmeter` needs `always-on`, like the listening sources. UART1 at 2400 baud 8E1, TX and RX: `mbus = { tx, rx }` in `boards.toml`. Not UART0: `esp-println` may log there. `eder` uses UART1 too, so a node runs only one of them.
-- **The node:** `heatmeter`, node_id 5, on `c6-dev`, with `mbus = { tx = 16, rx = 17 }` from the `heatingCircuitMonitor` draft, which ran on the same board (its LoRa pins match). `heartbeat` 300 s, `min_interval` 30 s.
-
-1. **Kind 5 in `crates/proto`.** A `Heatmeter` section with 7 fields, encoded straight from `FIELDS`, and `STATUS_MASK` for the 4 flags.
-   Check: golden bytes, missing values, thresholds (energy and volume ride along, power > 1 kW, temperatures > 0.5 °C, any flag), a multi-section test. Commit.
-2. **`crates/mbus`.** `snd_nke` and `req_ud2` build the requests; `Reply` collects the bytes of the answer (skipping an echo before the `68` start byte) until the long frame is complete; `is_ack` spots the `E5`; `parse` checks the frame (start, length, checksum, stop, C field `RSP_UD`, CI `72`), takes the status byte, walks the records (DIF, DIFEs, VIF, VIFEs, data) and fills `proto::Heatmeter`.
-   Check: host tests with both libmbus replies (expected values from their decodings), each unit conversion, BCD with sign, skipped records (stored, tariff, maximum, error state), the walk ending at manufacturer data, and bad frames (checksum, length, stop byte, wrong CI). Commit.
-3. **xtask.** `mbus` pins (pin rules, `sources_have_pins`, `AIO_PIN_MBUS_*`), the `heatmeter` arms, `listens` becomes `needs_always_on` with a reason per source, a rule against `eder` + `heatmeter` on one node, the board's pins and the node, then `cargo xtask schemas`; the decoder test expects the new node.
-   Check: `cargo test`, `cargo xtask check` (fails with heatmeter on a deep-sleep node, or next to eder), the diff of `schemas.json` shows kind 5 and the node, `node --test decoder/decode.test.js`. Commit.
-4. **Firmware `heatmeter`.** `src/board/` builds the async UART; the task polls, logs the first reply as hex and each poll's values, stores and signals; `Snapshot` and `config.rs` (and `.vscode/settings.json`) get the section and its thresholds.
-   Check: `cargo xtask build --all`, `cargo xtask clippy heatmeter`. Commit.
-5. **Wrap-up.** Update "Built so far" in `ARCHITECTURE.md`, move the board check to "Open hardware checks", delete this step.
-
 ## 8. Reflash the legacy nodes
 
 - temp-stations = `battery` + `ds18b20`, deep sleep. The gateways are in `nodes.toml` already: `eder-gateway` and `pyromat-gateway` (set the real pins of `pyromat-s3` first).
@@ -47,6 +18,18 @@ How it works:
 ## Open hardware checks
 
 Built and committed, but not yet tried on a board. Delete each line once it passes.
+
+### `heatmeter` on the heat meter (step 7)
+
+On `c6-dev` with its M-Bus master circuit on GPIO 16/17 (TX/RX): wire the M-Bus pair to the meter's M-Bus terminals (either way round), paste the new `decoder/decode.js` into the Node-RED function node, then `cargo xtask run heatmeter`.
+
+- 3 s after boot the log shows `heatmeter: first reply 68 ...`. Write down the meter model from its label, and copy the hex into a test in `crates/mbus`: it's the best test there is.
+- No first reply: every try says `NoReply` with `received: 0`, or bytes but no frame, or `Bad`. Check the wiring and that the bus has its voltage at the meter (typically 24–36 V), then try inverting TX and RX in `mbus_uart` (`firmware/node/src/board/mod.rs`) with esp-hal's `with_output_inverter` / `with_input_inverter`. If that's it, make it an `invert` flag of `mbus` in `boards.toml`.
+- HA shows `heatmeter energy`, `volume`, `power`, `flow`, `temp_flow` and `temp_return` under the heatmeter device, matching the meter's display (energy in whole kWh, volume in whole litres, both cut off). A value that stays unknown: the meter sends it in a unit or coding that `crates/mbus` doesn't read yet; the first reply shows which.
+- The four status flags are off, unless the meter's display shows an error.
+- Over a day, the meter answers every poll (every 30 s). Some battery meters limit M-Bus readouts: if it stops answering, raise `min_interval`.
+- With the M-Bus pair unplugged, the values turn unknown within one `min_interval`.
+- GPIO 16 is also UART0's TX, so the chip's boot log goes out on the bus at reset, at 115200 baud. The meter should ignore it; the first poll comes 3 s later.
 
 ### Deep sleep on dev-c6-sleep and dev-s3-sleep (step 6)
 
