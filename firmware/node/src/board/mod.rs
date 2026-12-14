@@ -14,9 +14,13 @@ use crate::{config, radio, sources};
 
 #[cfg(feature = "source-battery")]
 mod battery;
+#[cfg(feature = "deep-sleep")]
+mod coprocessor;
 #[cfg(feature = "onewire")]
 mod onewire_bus;
 
+#[cfg(feature = "deep-sleep")]
+pub use coprocessor::Coprocessor;
 #[cfg(feature = "onewire")]
 pub use onewire_bus::OneWireBus;
 
@@ -27,6 +31,8 @@ const LORA_SPI_CLOCK: Rate = Rate::from_mhz(8);
 pub struct Board {
     pub radio: radio::Hardware,
     pub sources: sources::Hardware,
+    #[cfg(feature = "deep-sleep")]
+    pub coprocessor: Coprocessor,
 }
 
 /// Takes all of the chip's peripherals, so call it once, at start-up.
@@ -96,6 +102,11 @@ pub fn init(peripherals: Peripherals) -> Board {
             #[cfg(feature = "source-pyromat")]
             can: pyromat_can(peripherals.TWAI0),
         },
+        #[cfg(all(feature = "deep-sleep", feature = "esp32c6"))]
+        coprocessor: Coprocessor::new(peripherals.LP_CORE, peripherals.LPWR),
+        // S3 only.
+        #[cfg(all(feature = "deep-sleep", feature = "esp32s3"))]
+        coprocessor: Coprocessor::new(peripherals.ULP_RISCV_CORE, peripherals.LPWR),
     }
 }
 

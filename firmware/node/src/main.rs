@@ -11,6 +11,8 @@ mod board;
 mod config;
 mod radio;
 mod report;
+#[cfg(feature = "deep-sleep")]
+mod sleep;
 mod sources;
 
 use defmt::info;
@@ -24,6 +26,8 @@ use esp_println as _;
 esp_bootloader_esp_idf::esp_app_desc!();
 
 /// Starts the board and the tasks, then returns. The tasks keep running.
+/// A deep-sleep node runs one task, which does the wake's job and then
+/// deep-sleeps.
 #[esp_rtos::main]
 async fn main(spawner: Spawner) {
     // generator version: 1.4.0
@@ -42,8 +46,13 @@ async fn main(spawner: Spawner) {
     );
 
     // Each task can run only once, so spawning fails only if this runs twice.
-    spawner.spawn(report::task(board.radio).unwrap());
-    sources::spawn_all(spawner, board.sources);
+    #[cfg(feature = "deep-sleep")]
+    spawner.spawn(sleep::task(board).unwrap());
+    #[cfg(not(feature = "deep-sleep"))]
+    {
+        spawner.spawn(report::task(board.radio).unwrap());
+        sources::spawn_all(spawner, board.sources);
+    }
 
     // for inspiration have a look at the examples at https://github.com/esp-rs/esp-hal/tree/esp-hal-v1.2.2/examples
 }

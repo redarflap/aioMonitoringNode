@@ -1,6 +1,6 @@
 //! Values from nodes.toml and boards.toml, passed in by the xtask at build time.
 
-#[cfg(feature = "source-battery")]
+#[cfg(all(feature = "source-battery", not(feature = "deep-sleep")))]
 use proto::Battery;
 #[cfg(feature = "source-ds18b20")]
 use proto::Ds18b20;
@@ -142,8 +142,9 @@ pub const BATTERY_ADC: u8 = parse_u8(env!("AIO_PIN_BATTERY_ADC"));
 pub const BATTERY_DIVIDER_PERMILLE: u32 = parse_u32(env!("AIO_BATTERY_DIVIDER_PERMILLE"));
 /// One threshold per field of `Battery::FIELDS`, in wire units; `None` never
 /// triggers a packet. The defaults from `crates/proto`, with the overrides
-/// from nodes.toml.
-#[cfg(feature = "source-battery")]
+/// from nodes.toml. A deep-sleep node has none: it reads the battery only to
+/// send.
+#[cfg(all(feature = "source-battery", not(feature = "deep-sleep")))]
 pub const BATTERY_THRESHOLDS: [Option<u32>; Battery::THRESHOLDS] =
     parse_list(env!("AIO_THRESHOLDS_BATTERY"));
 

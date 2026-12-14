@@ -11,6 +11,7 @@ pub mod eder;
 #[cfg(feature = "source-pyromat")]
 pub mod pyromat;
 
+#[cfg(not(feature = "deep-sleep"))]
 use embassy_executor::Spawner;
 
 /// What the board hands over for the sources, ready to use.
@@ -28,7 +29,9 @@ pub struct Hardware {
     pub can: esp_hal::twai::Twai<'static, esp_hal::Async>,
 }
 
-/// Spawns the task of each source the node runs.
+/// Spawns the task of each source the node runs. A deep-sleep node runs no
+/// tasks: see `crate::sleep`.
+#[cfg(not(feature = "deep-sleep"))]
 #[allow(
     unused_variables,
     reason = "a node without sources uses neither the spawner nor the hardware"

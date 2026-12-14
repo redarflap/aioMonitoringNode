@@ -7,23 +7,24 @@
 //! searches again, to save energy: a newly added sensor shows up after a
 //! reset. Polling isn't sending: the report task decides whether a poll is
 //! worth a packet.
-
-use core::cell::RefCell;
+//!
+//! On a deep-sleep node the HP core only searches, at a cold boot; the
+//! coprocessor polls the sensors it found (see `crate::sleep`).
 
 use defmt::{info, warn};
-use ds18b20::{ReadError, Sensor};
-use embassy_sync::blocking_mutex::Mutex;
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_time::{Duration, Ticker, Timer};
+use ds18b20::Sensor;
 use heapless::Vec;
 use onewire::SearchError;
 use proto::Ds18b20;
 
+#[cfg(not(feature = "deep-sleep"))]
+pub use always_on::{LATEST, task};
+
 use crate::board::OneWireBus;
-use crate::{config, report};
+use crate::config;
 
 /// The most sensors the node polls.
-const MAX_SENSORS: usize = config::ONEWIRE_BUSES * config::DS18B20_MAX_PER_BUS;
+pub const MAX_SENSORS: usize = config::ONEWIRE_BUSES * config::DS18B20_MAX_PER_BUS;
 
 // A packet must have room for them. The xtask already checks that the whole
 // packet fits.
@@ -33,39 +34,16 @@ const _: () = assert!(MAX_SENSORS <= <Ds18b20>::CAPACITY);
 /// stay small.
 pub type Section = Ds18b20<MAX_SENSORS>;
 
-/// The latest poll, for the report task. `None` until the first poll is done,
-/// so the first packet already carries the temperatures.
-pub static LATEST: Mutex<CriticalSectionRawMutex, RefCell<Option<Section>>> =
-    Mutex::new(RefCell::new(None));
-
 /// A sensor the search found, and the index of its bus.
-struct Found {
-    bus: usize,
-    sensor: Sensor,
-}
-
-/// Searches the buses once, then polls every `MIN_INTERVAL_S` seconds, stores
-/// each poll in `LATEST` and wakes the report task.
-#[embassy_executor::task]
-pub async fn task(mut buses: [OneWireBus; config::ONEWIRE_BUSES]) {
-    // Filled in place, so that it lives in the task's future, not on the stack.
-    let mut sensors = Vec::new();
-    for (bus, pin) in buses.iter_mut().enumerate() {
-        search(bus, pin, &mut sensors);
-    }
-    let mut ticker = Ticker::every(Duration::from_secs(config::MIN_INTERVAL_S.into()));
-    loop {
-        let section = poll(&mut buses, &mut sensors).await;
-        LATEST.lock(|latest| *latest.borrow_mut() = Some(section));
-        report::NEW_DATA.signal(());
-        ticker.next().await;
-    }
+pub struct Found {
+    pub bus: usize,
+    pub sensor: Sensor,
 }
 
 /// Adds the DS18B20s on bus number `bus` to `found`: at most
 /// `DS18B20_MAX_PER_BUS` of them, and only if no other sensor in `found` has
 /// the same `sensor_id`.
-fn search(bus: usize, pin: &mut OneWireBus, found: &mut Vec<Found, MAX_SENSORS>) {
+pub fn search(bus: usize, pin: &mut OneWireBus, found: &mut Vec<Found, MAX_SENSORS>) {
     let gpio = config::ONEWIRE_PINS[bus];
     let mut on_bus = 0;
     for result in onewire::search(pin) {
@@ -124,45 +102,6 @@ fn search(bus: usize, pin: &mut OneWireBus, found: &mut Vec<Found, MAX_SENSORS>)
     info!("ds18b20: GPIO {}: {} sensors", gpio, on_bus);
 }
 
-/// One poll: a conversion on every bus with sensors at once, then each
-/// sensor's result. A sensor without a valid reading is left out.
-async fn poll(buses: &mut [OneWireBus], sensors: &mut [Found]) -> Section {
-    let mut converting = false;
-    for (bus, pin) in buses.iter_mut().enumerate() {
-        // An empty bus can't get any sensors before the next reset.
-        if !sensors.iter().any(|found| found.bus == bus) {
-            continue;
-        }
-        if ds18b20::start_conversion(pin).is_err() {
-            warn!(
-                "ds18b20: GPIO {}: no device answered",
-                config::ONEWIRE_PINS[bus]
-            );
-        }
-        converting = true;
-    }
-    if converting {
-        Timer::after(Duration::from_millis(ds18b20::CONVERSION_MS.into())).await;
-    }
-
-    let mut section = Section::new();
-    for found in sensors {
-        let id = found.sensor.id();
-        match found.sensor.read(&mut buses[found.bus]) {
-            Ok(temp) => {
-                info!("ds18b20 {=u16:04x}: {} °C", id, Celsius(temp));
-                if section.insert(id, temp).is_err() {
-                    // Can't happen: the search kept each sensor_id once, and
-                    // at most MAX_SENSORS of them.
-                    warn!("ds18b20 {=u16:04x}: no room in the section", id);
-                }
-            }
-            Err(e) => warn!("ds18b20 {=u16:04x}: no reading: {=str}", id, read_error(e)),
-        }
-    }
-    section
-}
-
 fn search_error(e: SearchError) -> &'static str {
     match e {
         SearchError::NoAnswer => "no device answered (one left the bus?)",
@@ -170,20 +109,102 @@ fn search_error(e: SearchError) -> &'static str {
     }
 }
 
-fn read_error(e: ReadError) -> &'static str {
-    match e {
-        ReadError::NoPresence => "no device on the bus answered",
-        ReadError::NoAnswer => "the sensor didn't answer (unplugged?)",
-        ReadError::Shorted => "the line is stuck low (shorted?)",
-        ReadError::BadCrc => "CRC error",
-        ReadError::OutOfRange => "outside -55..125 °C",
-        ReadError::PowerOn => "85 °C power-on value of a sensor just plugged back in, skipped once",
+/// The task of an always-on node: it searches and polls on the HP core.
+#[cfg(not(feature = "deep-sleep"))]
+mod always_on {
+    use core::cell::RefCell;
+
+    use defmt::{info, warn};
+    use ds18b20::ReadError;
+    use embassy_sync::blocking_mutex::Mutex;
+    use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+    use embassy_time::{Duration, Ticker, Timer};
+    use heapless::Vec;
+
+    use super::{Celsius, Found, Section, search};
+    use crate::board::OneWireBus;
+    use crate::{config, report};
+
+    /// The latest poll, for the report task. `None` until the first poll is
+    /// done, so the first packet already carries the temperatures.
+    pub static LATEST: Mutex<CriticalSectionRawMutex, RefCell<Option<Section>>> =
+        Mutex::new(RefCell::new(None));
+
+    /// Searches the buses once, then polls every `MIN_INTERVAL_S` seconds,
+    /// stores each poll in `LATEST` and wakes the report task.
+    #[embassy_executor::task]
+    pub async fn task(mut buses: [OneWireBus; config::ONEWIRE_BUSES]) {
+        // Filled in place, so that it lives in the task's future, not on the
+        // stack.
+        let mut sensors = Vec::new();
+        for (bus, pin) in buses.iter_mut().enumerate() {
+            search(bus, pin, &mut sensors);
+        }
+        let mut ticker = Ticker::every(Duration::from_secs(config::MIN_INTERVAL_S.into()));
+        loop {
+            let section = poll(&mut buses, &mut sensors).await;
+            LATEST.lock(|latest| *latest.borrow_mut() = Some(section));
+            report::NEW_DATA.signal(());
+            ticker.next().await;
+        }
+    }
+
+    /// One poll: a conversion on every bus with sensors at once, then each
+    /// sensor's result. A sensor without a valid reading is left out.
+    async fn poll(buses: &mut [OneWireBus], sensors: &mut [Found]) -> Section {
+        let mut converting = false;
+        for (bus, pin) in buses.iter_mut().enumerate() {
+            // An empty bus can't get any sensors before the next reset.
+            if !sensors.iter().any(|found| found.bus == bus) {
+                continue;
+            }
+            if ds18b20::start_conversion(pin).is_err() {
+                warn!(
+                    "ds18b20: GPIO {}: no device answered",
+                    config::ONEWIRE_PINS[bus]
+                );
+            }
+            converting = true;
+        }
+        if converting {
+            Timer::after(Duration::from_millis(ds18b20::CONVERSION_MS.into())).await;
+        }
+
+        let mut section = Section::new();
+        for found in sensors {
+            let id = found.sensor.id();
+            match found.sensor.read(&mut buses[found.bus]) {
+                Ok(temp) => {
+                    info!("ds18b20 {=u16:04x}: {} °C", id, Celsius(temp));
+                    if section.insert(id, temp).is_err() {
+                        // Can't happen: the search kept each sensor_id once,
+                        // and at most MAX_SENSORS of them.
+                        warn!("ds18b20 {=u16:04x}: no room in the section", id);
+                    }
+                }
+                Err(e) => warn!("ds18b20 {=u16:04x}: no reading: {=str}", id, read_error(e)),
+            }
+        }
+        section
+    }
+
+    fn read_error(e: ReadError) -> &'static str {
+        match e {
+            ReadError::NoPresence => "no device on the bus answered",
+            ReadError::NoAnswer => "the sensor didn't answer (unplugged?)",
+            ReadError::Shorted => "the line is stuck low (shorted?)",
+            ReadError::BadCrc => "CRC error",
+            ReadError::OutOfRange => "outside -55..125 °C",
+            ReadError::PowerOn => {
+                "85 °C power-on value of a sensor just plugged back in, skipped once"
+            }
+        }
     }
 }
 
 /// A raw temperature in 1/16 °C, logged in °C with 4 decimals, which shows
 /// it exactly: -10.1250.
-struct Celsius(i16);
+pub struct Celsius(pub i16);
 
 impl defmt::Format for Celsius {
     fn format(&self, f: defmt::Formatter) {

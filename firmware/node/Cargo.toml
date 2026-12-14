@@ -26,7 +26,7 @@ sx126x = []
 sx127x = []
 # The node's power mode is `deep-sleep`: the coprocessor polls the DS18B20s,
 # and the HP core wakes only to send. Without it, the node is always on.
-deep-sleep = []
+deep-sleep = ["dep:lp-shared"]
 # One feature per source. The xtask turns the node's `sources` into these.
 source-battery = []
 source-ds18b20 = ["onewire", "dep:ds18b20"]
@@ -71,6 +71,8 @@ heapless = { workspace = true }
 # 1-Wire and the DS18B20 on top of it, only for nodes that use them.
 onewire = { path = "../../crates/onewire", optional = true }
 ds18b20 = { path = "../../crates/ds18b20", optional = true }
+# The block the HP core shares with the coprocessor, only for deep-sleep nodes.
+lp-shared = { path = "../../crates/lp-shared", optional = true }
 # The Eder's telegrams and the Pyromat's CAN frames, only for nodes that read them.
 eder = { path = "../../crates/eder", optional = true }
 pyromat = { path = "../../crates/pyromat", optional = true }
