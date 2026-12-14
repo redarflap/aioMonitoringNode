@@ -1,4 +1,4 @@
-//! Kind 5: a heat meter, read over M-Bus.
+//! Kind 5: a heat meter, the Engelmann SensoStar U.
 
 use heapless::CapacityError;
 
@@ -20,20 +20,24 @@ pub struct Heatmeter {
     /// Water temperatures in °C × 100.
     pub temp_flow: i16,
     pub temp_return: i16,
-    /// The flags of `STATUS_BITS`, at the same bits as in the reply's status
-    /// byte, the other bits 0.
-    pub status: u8,
+    /// The meter's error flags (`ERROR_BITS`), the low byte of its error-flag
+    /// record.
+    pub errors: u8,
 }
 
-/// The flags in `Heatmeter::status`. EN 13757-3's status byte: bits 0 and 1
-/// are 01 busy, 10 any application error, 11 abnormal, so bit 1 is set for
-/// both kinds of error; busy isn't one.
-const STATUS_BITS: &[Bit] = &[
-    flag("app_error", 1, "problem"),
+/// The flags in `Heatmeter::errors`, as esphome-sensostar reads the
+/// SensoStar's error-flag record. Sensor 1 and 2 are the meter's two
+/// temperature sensors.
+const ERROR_BITS: &[Bit] = &[
+    flag("sensor1_break", 0, "problem"),
+    flag("sensor1_short", 1, "problem"),
+    flag("sensor2_break", 2, "problem"),
+    flag("sensor2_short", 3, "problem"),
+    flag("flow_error", 4, "problem"),
+    flag("electronics_error", 5, "problem"),
+    flag("reset", 6, "problem"),
     // HA's `battery` class: on means low.
-    flag("power_low", 2, "battery"),
-    flag("permanent_error", 3, "problem"),
-    flag("temporary_error", 4, "problem"),
+    flag("battery_low", 7, "battery"),
 ];
 
 const fn flag(key: &'static str, bit: u8, device_class: &'static str) -> Bit {
@@ -44,24 +48,9 @@ const fn flag(key: &'static str, bit: u8, device_class: &'static str) -> Bit {
     }
 }
 
-/// The bits of `bits` as a mask.
-const fn mask(bits: &[Bit]) -> u8 {
-    let mut mask = 0;
-    let mut i = 0;
-    while i < bits.len() {
-        mask |= 1 << bits[i].bit;
-        i += 1;
-    }
-    mask
-}
-
 impl Heatmeter {
-    /// The bits of `status` that hold a flag: `crates/mbus` masks the
-    /// reply's status byte with it. 0x1E, so `status` is never 0xFF
-    /// (missing) once there is a reply.
-    pub const STATUS_MASK: u8 = mask(STATUS_BITS);
-
-    /// No reply, or a bad one: every field missing.
+    /// No reply, or a bad one: every field missing. `errors` 0xFF can't be
+    /// real: a sensor can't be broken and shorted at once.
     pub const MISSING: Self = Self {
         energy: u32::MAX,
         volume: u32::MAX,
@@ -69,7 +58,7 @@ impl Heatmeter {
         flow: u16::MAX,
         temp_flow: i16::MIN,
         temp_return: i16::MIN,
-        status: u8::MAX,
+        errors: u8::MAX,
     };
 
     /// The fields in `FIELDS` order.
@@ -81,7 +70,7 @@ impl Heatmeter {
             self.flow.into(),
             self.temp_flow.into(),
             self.temp_return.into(),
-            self.status.into(),
+            self.errors.into(),
         ]
     }
 }
@@ -123,8 +112,8 @@ impl Section for Heatmeter {
             .with_state_class("measurement"),
         celsius("temp_flow"),
         celsius("temp_return"),
-        Field::new("status", Type::U8, 1)
-            .with_bits(STATUS_BITS)
+        Field::new("errors", Type::U8, 1)
+            .with_bits(ERROR_BITS)
             .with_threshold(0),
     ];
 
@@ -143,7 +132,7 @@ mod tests {
     use crate::{Battery, Packet};
 
     /// The Kamstrup Multical 601's values from `crates/mbus`'s tests, with
-    /// a temporary error.
+    /// an error at the flow measurement.
     const SAMPLE: Heatmeter = Heatmeter {
         energy: 37_351,
         volume: 561_080,
@@ -151,7 +140,7 @@ mod tests {
         flow: 543,
         temp_flow: 10_169,
         temp_return: 4616,
-        status: 0x10,
+        errors: 0x10,
     };
 
     /// The body bytes of `meter`.
@@ -177,7 +166,7 @@ mod tests {
                 0x1F, 0x02, // flow: 0.543 m³/h
                 0xB9, 0x27, // temp_flow: 101.69 °C
                 0x08, 0x12, // temp_return: 46.16 °C
-                0x10, // status: temporary_error
+                0x10, // errors: flow_error
             ]
         );
     }
@@ -200,19 +189,22 @@ mod tests {
     }
 
     #[test]
-    fn status_flags() {
-        assert_eq!(Heatmeter::STATUS_MASK, 0x1E);
-        let status = Heatmeter::FIELDS[6];
-        assert_eq!(status.key, "status");
+    fn error_flags() {
+        let errors = Heatmeter::FIELDS[6];
+        assert_eq!(errors.key, "errors");
         let keys: std::vec::Vec<(&str, u8)> =
-            status.bits.iter().map(|bit| (bit.key, bit.bit)).collect();
+            errors.bits.iter().map(|bit| (bit.key, bit.bit)).collect();
         assert_eq!(
             keys,
             [
-                ("app_error", 1),
-                ("power_low", 2),
-                ("permanent_error", 3),
-                ("temporary_error", 4),
+                ("sensor1_break", 0),
+                ("sensor1_short", 1),
+                ("sensor2_break", 2),
+                ("sensor2_short", 3),
+                ("flow_error", 4),
+                ("electronics_error", 5),
+                ("reset", 6),
+                ("battery_low", 7),
             ]
         );
     }
@@ -225,9 +217,9 @@ mod tests {
 
     #[test]
     fn any_flag_is_a_change() {
-        for bit in [1, 2, 3, 4] {
+        for bit in 0..8 {
             let now = Heatmeter {
-                status: SAMPLE.status ^ (1 << bit),
+                errors: SAMPLE.errors ^ (1 << bit),
                 ..SAMPLE
             };
             assert!(now.changed(&SAMPLE, &defaults()), "bit {bit}");

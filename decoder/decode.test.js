@@ -174,8 +174,9 @@ test("the heat meter's packet, with the real schemas.json", () => {
     const body = "e7910000b88f08008e0d1f02b927081210";
     assert.deepEqual(stateOf(send(packet(`0505${body}`))).payload.heatmeter, {
         energy: 37351, volume: 561.08, power: 34.7, flow: 0.543, temp_flow: 101.69,
-        temp_return: 46.16, app_error: false, power_low: false, permanent_error: false,
-        temporary_error: true,
+        temp_return: 46.16, sensor1_break: false, sensor1_short: false, sensor2_break: false,
+        sensor2_short: false, flow_error: true, electronics_error: false, reset: false,
+        battery_low: false,
     });
     assert.deepEqual(warnings, []);
 });

@@ -350,29 +350,49 @@
           "state_class": "measurement"
         },
         {
-          "key": "status",
+          "key": "errors",
           "type": "u8",
           "divisor": 1,
           "bits": [
             {
-              "key": "app_error",
+              "key": "sensor1_break",
+              "bit": 0,
+              "device_class": "problem"
+            },
+            {
+              "key": "sensor1_short",
               "bit": 1,
               "device_class": "problem"
             },
             {
-              "key": "power_low",
+              "key": "sensor2_break",
               "bit": 2,
-              "device_class": "battery"
+              "device_class": "problem"
             },
             {
-              "key": "permanent_error",
+              "key": "sensor2_short",
               "bit": 3,
               "device_class": "problem"
             },
             {
-              "key": "temporary_error",
+              "key": "flow_error",
               "bit": 4,
               "device_class": "problem"
+            },
+            {
+              "key": "electronics_error",
+              "bit": 5,
+              "device_class": "problem"
+            },
+            {
+              "key": "reset",
+              "bit": 6,
+              "device_class": "problem"
+            },
+            {
+              "key": "battery_low",
+              "bit": 7,
+              "device_class": "battery"
             }
           ]
         }

@@ -81,14 +81,14 @@ pub async fn task(mut uart: Uart<'static, Async>) {
         let section = match polled {
             Some(meter) => {
                 info!(
-                    "heatmeter: {} kWh, {} l, {} kW/100, {} l/h, {} / {} °C/100, status {=u8:#04x}",
+                    "heatmeter: {} kWh, {} l, {} kW/100, {} l/h, {} / {} °C/100, errors {=u8:#04x}",
                     meter.energy,
                     meter.volume,
                     meter.power,
                     meter.flow,
                     meter.temp_flow,
                     meter.temp_return,
-                    meter.status
+                    meter.errors
                 );
                 meter
             }

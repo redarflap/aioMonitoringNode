@@ -63,10 +63,8 @@ const C_RSP_UD_MASK: u8 = 0xCF;
 const CI_VARIABLE: u8 = 0x72;
 
 /// The header after CI: ident (4), manufacturer (2), version, medium,
-/// access number, status, signature (2).
+/// access number, status, signature (2). Nothing in it goes into kind 5.
 const HEADER_LEN: usize = 12;
-/// Where the status byte sits in the header.
-const HEADER_STATUS: usize = 9;
 
 /// Bit 7 of a DIF, DIFE, VIF or VIFE: another extension byte follows.
 const EXTENSION: u8 = 0x80;
@@ -83,6 +81,10 @@ const VIF_PLAIN_TEXT: u8 = 0x7C;
 /// A VIF that says: the true unit is in the next byte, from the second
 /// table of the standard. Energy in MWh lives there.
 const VIF_EXTENSION_FB: u8 = 0xFB;
+/// The same for the third table, which has the error flags.
+const VIF_EXTENSION_FD: u8 = 0xFD;
+/// FD 17: the meter's error flags, a bit field.
+const VIFE_ERROR_FLAGS: u8 = 0x17;
 /// The standard allows at most 10 DIFEs and 10 VIFEs per record.
 const MAX_EXTENSIONS: usize = 10;
 
@@ -220,17 +222,18 @@ impl Error {
     }
 }
 
-/// Turns the meter's reply into kind 5's section: checks the frame, takes
-/// the status byte from the header, and the fields from the first current
-/// record of each. A field without one stays missing.
+/// Turns the meter's reply into kind 5's section: checks the frame, skips
+/// the header, and takes each field from its first current record. A field
+/// without one stays missing.
 ///
 /// A current record has function "instantaneous", storage 0, tariff 0 and
 /// subunit 0, and a primary VIF without VIFEs (energy in MWh also comes
-/// with VIF FB + 00/01). Its value, an integer or BCD, is scaled into the
-/// field's wire unit with integers and cut off toward −∞, like a meter's
-/// display. A value that's no number for us (a float, text), or doesn't
-/// fit the field's type, makes the field missing; a later record doesn't
-/// fill it.
+/// with VIF FB + 00/01, the error flags with FD 17). Its value, an integer
+/// or BCD, is scaled into the field's wire unit with integers and cut off
+/// toward −∞, like a meter's display. A value that's no number for us (a
+/// float, text), or doesn't fit the field's type, makes the field missing;
+/// a later record doesn't fill it. The error flags are bits, not a number:
+/// see [`flags`].
 ///
 /// The walk through the records ends at manufacturer data, and at what it
 /// can't skip safely: a unit in plain text (its text sits at different
@@ -250,11 +253,10 @@ pub fn parse(frame: &[u8]) -> Result<Heatmeter, Error> {
     if ci != CI_VARIABLE {
         return Err(Error::Ci);
     }
-    let (header, records) = body[3..]
+    let (_header, records) = body[3..]
         .split_at_checked(HEADER_LEN)
         .ok_or(Error::Header)?;
     let mut meter = Heatmeter::MISSING;
-    meter.status = header[HEADER_STATUS] & Heatmeter::STATUS_MASK;
     pick(records, &mut meter);
     Ok(meter)
 }
@@ -283,7 +285,7 @@ fn checked(frame: &[u8]) -> Result<&[u8], Error> {
     Ok(body)
 }
 
-/// The fields of kind 5 that come from records (not the status).
+/// The fields of kind 5.
 #[derive(Clone, Copy)]
 enum Field {
     Energy,
@@ -292,9 +294,10 @@ enum Field {
     Flow,
     TempFlow,
     TempReturn,
+    Errors,
 }
 
-const FIELD_COUNT: usize = 6;
+const FIELD_COUNT: usize = 7;
 
 /// Fills `meter`'s fields from the first current record of each.
 fn pick(records: &[u8], meter: &mut Heatmeter) {
@@ -318,7 +321,18 @@ fn pick(records: &[u8], meter: &mut Heatmeter) {
             Field::Flow => meter.flow = fit(value, u16::MAX),
             Field::TempFlow => meter.temp_flow = fit(value, i16::MIN),
             Field::TempReturn => meter.temp_return = fit(value, i16::MIN),
+            Field::Errors => meter.errors = flags(record.coding, record.value),
         }
+    }
+}
+
+/// The error flags as kind 5 carries them: the record's lowest byte, which
+/// holds all 8 flags the SensoStar has. Missing unless the record is binary
+/// (an integer coding).
+fn flags(coding: Coding, bytes: &[u8]) -> u8 {
+    match (coding, bytes.first()) {
+        (Coding::Int(_), Some(&low)) => low,
+        _ => u8::MAX,
     }
 }
 
@@ -473,6 +487,8 @@ fn unit(vifs: &[u8]) -> Option<Unit> {
         }
         // 10^(n−1) MWh = 10^(n+2) kWh.
         [VIF_EXTENSION_FB, vife @ (0x00 | 0x01)] => unit(Field::Energy, i32::from(vife) + 2, 1, 1),
+        // No scale: `flags` takes the bits as they are.
+        [VIF_EXTENSION_FD, VIFE_ERROR_FLAGS] => unit(Field::Errors, 0, 1, 1),
         _ => None,
     }
 }
@@ -600,12 +616,13 @@ mod tests {
             .collect()
     }
 
-    /// Wraps `records` into a valid RSP_UD frame whose header has `status`.
-    fn frame_with(status: u8, records: &[u8]) -> Vec<u8> {
+    /// Wraps `records` into a valid RSP_UD frame.
+    fn frame_with(records: &[u8]) -> Vec<u8> {
         let mut body = vec![0x08, 0x01, CI_VARIABLE];
-        // Ident, manufacturer, version, medium (heat), access number.
+        // Ident, manufacturer, version, medium (heat), access number, status
+        // (a temporary error), signature.
         body.extend([0x78, 0x56, 0x34, 0x12, 0x2D, 0x2C, 0x01, 0x04, 0x05]);
-        body.extend([status, 0x00, 0x00]);
+        body.extend([0x10, 0x00, 0x00]);
         body.extend_from_slice(records);
         framed(&body)
     }
@@ -622,7 +639,7 @@ mod tests {
 
     /// What `parse` makes of a frame with `records`.
     fn meter(records: &[u8]) -> Heatmeter {
-        parse(&frame_with(0, records)).unwrap()
+        parse(&frame_with(records)).unwrap()
     }
 
     /// A 4-byte integer record: DIF 04, `vif`, `value`.
@@ -676,15 +693,9 @@ mod tests {
     fn longest_frame() {
         assert_eq!(MAX_FRAME_LEN, 261);
         // L = 255: 3 bytes C, A, CI, the header and idle fillers.
-        let frame = frame_with(0, &[DIF_IDLE_FILLER; 255 - 3 - HEADER_LEN]);
+        let frame = frame_with(&[DIF_IDLE_FILLER; 255 - 3 - HEADER_LEN]);
         assert_eq!(frame.len(), MAX_FRAME_LEN);
-        assert_eq!(
-            parse(&frame),
-            Ok(Heatmeter {
-                status: 0,
-                ..Heatmeter::MISSING
-            })
-        );
+        assert_eq!(parse(&frame), Ok(Heatmeter::MISSING));
         let mut reply = Reply::new();
         assert!(reply.push(&frame));
         assert_eq!(reply.frame(), Some(&frame[..]));
@@ -701,7 +712,7 @@ mod tests {
                 flow: 543,         // 04 3B: l/h
                 temp_flow: 10_169, // 04 59: 101.69 °C
                 temp_return: 4616, // 04 5D: 46.16 °C
-                status: 0,
+                errors: u8::MAX,   // no error-flag record
             })
         );
     }
@@ -717,7 +728,7 @@ mod tests {
                 flow: 0,
                 temp_flow: 1950,   // 0B 5A: BCD 195 × 0.1 °C
                 temp_return: 1970, // 0B 5E: BCD 197 × 0.1 °C
-                status: 0x10,      // temporary error
+                errors: u8::MAX,   // no error-flag record
             })
         );
     }
@@ -870,13 +881,7 @@ mod tests {
             let records = [record, &current[..]].concat();
             assert_eq!(meter(&records).energy, 100, "{record:02x?}");
             // On its own, it fills nothing.
-            assert_eq!(
-                meter(record),
-                Heatmeter {
-                    status: 0,
-                    ..Heatmeter::MISSING
-                }
-            );
+            assert_eq!(meter(record), Heatmeter::MISSING);
         }
         // DIFEs with no bits set still mean "now".
         assert_eq!(meter(&[0x84, 0x80, 0x00, 0x06, 7, 0, 0, 0]).energy, 7);
@@ -902,7 +907,7 @@ mod tests {
             &[DIF_IDLE_FILLER, DIF_IDLE_FILLER],
             &[0x0D, 0x78, 0x03, b'A', b'B', b'C'], // variable length, 3 bytes
             &[0x0D, 0x78, 0xE2, 0x01, 0x02],       // variable length, binary
-            &[0x04, 0xFD, 0x17, 0x00, 0x00, 0x00, 0x00], // error flags, FD table
+            &[0x01, 0xFD, 0x0E, 0x05],             // firmware version, FD table
             &[0x01, 0xFF, 0x80, 0x01, 0x07],       // manufacturer VIF with VIFEs
             &int4(0x06, 42),
         ]
@@ -948,29 +953,44 @@ mod tests {
         let meter = meter(&records);
         assert_eq!((meter.energy, meter.volume), (u32::MAX, 70));
         // Ending right after a DIF or a VIF with VIFEs is fine, too.
+        assert_eq!(parse(&frame_with(&[0x04])).map(|m| m.energy), Ok(u32::MAX));
         assert_eq!(
-            parse(&frame_with(0, &[0x04])).map(|m| m.energy),
-            Ok(u32::MAX)
-        );
-        assert_eq!(
-            parse(&frame_with(0, &[0x04, 0xFB])).map(|m| m.energy),
+            parse(&frame_with(&[0x04, 0xFB])).map(|m| m.energy),
             Ok(u32::MAX)
         );
     }
 
     #[test]
-    fn status_flags() {
-        let status = |byte| parse(&frame_with(byte, &[])).unwrap().status;
-        assert_eq!(status(0x00), 0);
-        assert_eq!(status(0x01), 0); // busy isn't an error
-        assert_eq!(status(0x02), 0x02); // application error
-        assert_eq!(status(0x04), 0x04); // power low
-        assert_eq!(status(0xFF), Heatmeter::STATUS_MASK);
+    fn error_flags() {
+        let errors = |record: &[u8]| meter(record).errors;
+        assert_eq!(errors(&[0x01, 0xFD, 0x17, 0x00]), 0);
+        // Low battery and a flow measurement error.
+        assert_eq!(errors(&[0x01, 0xFD, 0x17, 0x90]), 0x90);
+        // Bits, not a signed number.
+        assert_eq!(errors(&[0x01, 0xFD, 0x17, 0x80]), 0x80);
+        // Only the lowest byte counts.
+        assert_eq!(errors(&[0x02, 0xFD, 0x17, 0x01, 0x01]), 0x01);
+        assert_eq!(errors(&[0x04, 0xFD, 0x17, 0x20, 0, 0, 0x80]), 0x20);
+        // BCD, no data or another FD code: no flags.
+        assert_eq!(errors(&[0x09, 0xFD, 0x17, 0x01]), u8::MAX);
+        assert_eq!(errors(&[0x00, 0xFD, 0x17]), u8::MAX);
+        assert_eq!(errors(&[0x01, 0xFD, 0x16, 0x01]), u8::MAX);
+        // The header's status byte (0x10 in `frame_with`) doesn't count.
+        assert_eq!(errors(&[]), u8::MAX);
+        // Among other records.
+        let records = [
+            &int4(0x06, 42)[..],
+            &[0x01, 0xFD, 0x17, 0x04],
+            &int4(0x14, 7),
+        ]
+        .concat();
+        let meter = meter(&records);
+        assert_eq!((meter.energy, meter.errors, meter.volume), (42, 0x04, 70));
     }
 
     #[test]
     fn bad_frames() {
-        let good = frame_with(0, &int4(0x06, 1));
+        let good = frame_with(&int4(0x06, 1));
         assert!(parse(&good).is_ok());
         let changed = |at: usize, byte: u8| {
             let mut frame = good.clone();
@@ -1049,7 +1069,7 @@ mod tests {
 
     #[test]
     fn reply_starts_over_after_a_bad_header() {
-        let frame = frame_with(0, &int4(0x06, 1));
+        let frame = frame_with(&int4(0x06, 1));
         let starts: [&[u8]; 4] = [
             &[0x68, 0x10, 0x11],       // the two L differ
             &[0x68, 0x02, 0x02, 0x68], // L < 3

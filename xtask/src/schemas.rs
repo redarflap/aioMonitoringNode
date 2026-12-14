@@ -345,10 +345,10 @@ mod tests {
         // HA's energy dashboard needs both.
         assert_eq!(fields[0]["device_class"], "energy");
         assert_eq!(fields[0]["state_class"], "total_increasing");
-        // The status flags are a bit field.
-        assert_eq!(fields[6]["key"], "status");
-        assert_eq!(fields[6]["bits"][1]["key"], "power_low");
-        assert_eq!(fields[6]["bits"][1]["device_class"], "battery");
+        // The error flags are a bit field.
+        assert_eq!(fields[6]["key"], "errors");
+        assert_eq!(fields[6]["bits"][7]["key"], "battery_low");
+        assert_eq!(fields[6]["bits"][7]["device_class"], "battery");
     }
 
     #[test]
