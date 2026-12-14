@@ -18,9 +18,10 @@ pub const WRITE_1_LOW_US: u32 = 5;
 pub const READ_LOW_US: u32 = 2;
 pub const READ_SAMPLE_US: u32 = 8;
 
-/// The LP core runs from RC_FAST: 17.5 MHz nominal, 16 MHz measured by
-/// ESP-IDF, which uses that.
-const CYCLES_PER_US: u32 = 16;
+/// The LP core runs from RC_FAST, 17.5 MHz nominal; ESP-IDF's delays guess
+/// 16 MHz. Counting with the faster clock makes a delay longer, never
+/// shorter, if the clock is slower: the 480 µs reset pulse must not shrink.
+const CYCLES_PER_2_US: u32 = 35;
 
 /// The LP core's wake-up sources, in `PMU.lp_cpu_pwr1.lp_cpu_wakeup_en`.
 const WAKE_ON_LP_TIMER: u16 = 1 << 4;
@@ -144,7 +145,7 @@ pub fn pin_is_high(mask: u32) -> bool {
 
 /// Busy-waits at least `us` µs.
 pub fn delay_us(us: u32) {
-    let cycles = us * CYCLES_PER_US;
+    let cycles = us * CYCLES_PER_2_US / 2;
     let start = cycle_count();
     while cycle_count().wrapping_sub(start) < cycles {}
 }

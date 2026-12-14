@@ -20,6 +20,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
+      # The coprocessor program isn't a default member: it builds only for a
+      # coprocessor. The S3 line is S3 only.
+      - run: cargo clippy -p lp-tempsense --release --target riscv32imac-unknown-none-elf --features esp32c6 -- -D warnings
+      - run: cargo clippy -p lp-tempsense --release --target riscv32imc-unknown-none-elf --features esp32s3 -- -D warnings
       - run: cargo test
       # Proves the libraries really are no_std: host tests can pass even when a
       # dependency secretly needs std.
