@@ -8,6 +8,7 @@ members = [
     "crates/policy",
     "crates/proto",
     "crates/pyromat",
+    "firmware/lp-tempsense", # not in default-members: it only builds for the coprocessor
     "firmware/node",   # not in default-members: it only builds for the chip
     "xtask",
 ]
@@ -32,6 +33,7 @@ edition = "2024"
 esp-backtrace = "=0.20.0"
 esp-bootloader-esp-idf = "=0.6.0"
 esp-hal = "=1.2.2"
+esp-lp-hal = { version = "=0.3.0", default-features = false }
 esp-println = "=0.18.0"
 esp-rtos = "=0.4.0"
 

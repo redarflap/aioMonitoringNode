@@ -6,7 +6,7 @@ use std::process::Command;
 
 use proto::Field;
 
-use crate::config::{self, Board, Chip, Node, Radio, Source};
+use crate::config::{self, Board, Chip, Node, Power, Radio, Source};
 use crate::{mqtt, schemas, validate};
 
 /// What cargo needs to know to build the firmware of one node.
@@ -15,6 +15,9 @@ struct Firmware {
     chip: Chip,
     /// The radio chip of the node's board.
     radio: Radio,
+    /// Whether the node deep-sleeps. Then its HP firmware embeds the
+    /// coprocessor program `lp-tempsense`, which is built first.
+    deep_sleep: bool,
     /// The node's sources.
     sources: Vec<Source>,
     /// `AIO_*` env vars with the node's values and its board's pins and settings.
@@ -103,6 +106,7 @@ fn resolve(node_name: &str) -> Result<Firmware, String> {
     Ok(Firmware {
         chip: board.chip,
         radio: board.radio,
+        deep_sleep: matches!(node.power, Power::DeepSleep),
         sources: node.sources.keys().copied().collect(),
         env,
     })
@@ -187,8 +191,12 @@ fn board_env(board: &Board) -> BTreeMap<String, String> {
 impl Firmware {
     /// Runs `cargo <subcommand>` inside `firmware/node`, so cargo also reads
     /// `firmware/node/.cargo/config.toml`. Cargo rebuilds by itself when an
-    /// `AIO_*` value changes.
+    /// `AIO_*` value changes. A deep-sleep node's firmware embeds the
+    /// coprocessor program, so that one is built first.
     fn cargo(&self, subcommand: &str) -> Result<(), String> {
+        if self.deep_sleep {
+            build_lp(self.chip)?;
+        }
         wait(
             &format!("cargo {subcommand}"),
             self.chip
@@ -200,9 +208,13 @@ impl Firmware {
         )
     }
 
-    /// The cargo features that pick the chip, the radio and the sources.
+    /// The cargo features that pick the chip, the radio, the power mode and
+    /// the sources.
     fn features(&self) -> Vec<&'static str> {
         let mut features = vec![self.chip.feature(), self.radio.feature()];
+        if self.deep_sleep {
+            features.push("deep-sleep");
+        }
         features.extend(self.sources.iter().map(Source::feature));
         features
     }
@@ -216,6 +228,20 @@ impl Firmware {
             .join("release")
             .join("node")
     }
+}
+
+/// Builds the coprocessor program `lp-tempsense` for `chip`. It's the same
+/// for every node of a chip: the node's values come in the `lp-shared` block
+/// at run time, so it takes no `AIO_*` vars. The HP firmware embeds it from
+/// `target/<lp target>/release/lp-tempsense`.
+fn build_lp(chip: Chip) -> Result<(), String> {
+    wait(
+        "cargo build (lp-tempsense)",
+        Command::new("cargo")
+            .args(["build", "--release", "--target", chip.lp_target()])
+            .args(["--features", chip.feature()])
+            .current_dir(config::repo_root().join("firmware").join("lp-tempsense")),
+    )
 }
 
 /// Starts an `espflash <subcommand>` command that decodes the defmt log.
@@ -269,7 +295,18 @@ impl Chip {
         }
     }
 
-    /// The cargo feature that picks this chip in `firmware/node`.
+    /// The compiler's name for the chip's coprocessor: the C6's LP core, the
+    /// S3's ULP-RISC-V, which lacks the atomic extension.
+    fn lp_target(&self) -> &'static str {
+        match self {
+            Chip::Esp32c6 => "riscv32imac-unknown-none-elf",
+            // S3 only; delete this arm together with S3 support.
+            Chip::Esp32s3 => "riscv32imc-unknown-none-elf",
+        }
+    }
+
+    /// The cargo feature that picks this chip in `firmware/node` and
+    /// `firmware/lp-tempsense`.
     fn feature(&self) -> &'static str {
         match self {
             Chip::Esp32c6 => "esp32c6",
@@ -464,12 +501,34 @@ sources.eder = {}",
         let firmware = Firmware {
             chip: Chip::Esp32c6,
             radio: Radio::Sx127x,
+            deep_sleep: false,
             sources: vec![Source::Battery, Source::Eder],
             env: BTreeMap::new(),
         };
         assert_eq!(
             firmware.features(),
             ["esp32c6", "sx127x", "source-battery", "source-eder"]
+        );
+    }
+
+    #[test]
+    fn deep_sleep_becomes_a_feature() {
+        let firmware = Firmware {
+            chip: Chip::Esp32s3,
+            radio: Radio::Sx126x,
+            deep_sleep: true,
+            sources: vec![Source::Ds18b20, Source::Battery],
+            env: BTreeMap::new(),
+        };
+        assert_eq!(
+            firmware.features(),
+            [
+                "esp32s3",
+                "sx126x",
+                "deep-sleep",
+                "source-ds18b20",
+                "source-battery"
+            ]
         );
     }
 }

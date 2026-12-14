@@ -1,0 +1,20 @@
+[package]
+name = "lp-tempsense"
+version = "0.1.0"
+edition.workspace = true
+
+# The chip is picked with a feature, like in firmware/node. The xtask turns
+# the board's `chip` into one of these.
+[features]
+esp32c6 = ["esp-lp-hal/esp32c6"]
+esp32s3 = ["esp-lp-hal/esp32s3"]
+
+[dependencies]
+# Startup code, the PAC and the `entry` macro for the coprocessor.
+esp-lp-hal = { workspace = true }
+lp-shared = { path = "../../crates/lp-shared" }
+onewire = { path = "../../crates/onewire" }
+
+[build-dependencies]
+# The size of the block that the linker script keeps free.
+lp-shared = { path = "../../crates/lp-shared" }
