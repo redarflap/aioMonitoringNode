@@ -170,7 +170,7 @@ fn mbus_uart(
     use esp_hal::uart::{Config, Parity, Uart};
 
     let config = Config::default()
-        .with_baudrate(mbus::BAUD)
+        .with_baudrate(sensostar::BAUD)
         .with_parity(Parity::Even);
     // Can't fail: 2400 baud suits every UART.
     Uart::new(uart, config)

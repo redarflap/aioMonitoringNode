@@ -32,7 +32,7 @@ source-battery = []
 source-ds18b20 = ["onewire", "dep:ds18b20"]
 source-eder = ["dep:eder"]
 source-pyromat = ["dep:pyromat"]
-source-heatmeter = ["dep:mbus"]
+source-heatmeter = ["dep:sensostar"]
 # The board's 1-Wire buses. Sources on 1-Wire turn it on, so the board needn't
 # know which devices are on the buses.
 onewire = ["dep:onewire"]
@@ -77,5 +77,5 @@ lp-shared = { path = "../../crates/lp-shared", optional = true }
 # The Eder's telegrams and the Pyromat's CAN frames, only for nodes that read them.
 eder = { path = "../../crates/eder", optional = true }
 pyromat = { path = "../../crates/pyromat", optional = true }
-# The heat meter's M-Bus, only for nodes that read it.
-mbus = { path = "../../crates/mbus", optional = true }
+# The heat meter's requests and replies, only for nodes that read it.
+sensostar = { path = "../../crates/sensostar", optional = true }

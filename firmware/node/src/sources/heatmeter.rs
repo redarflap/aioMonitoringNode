@@ -1,12 +1,14 @@
-//! A heat meter, read over wired M-Bus.
+//! The heat meter, an Engelmann SensoStar U, read through the UART of its
+//! module slot.
 //!
-//! The node is the bus master: the meter only answers when asked. Every
-//! `min_interval`, the task resets the meter (`SND_NKE`) and asks for its
-//! data (`REQ_UD2`), so each reply is fresh and starts with the current
-//! values (see `crates/mbus`). It turns the reply into kind 5's section,
-//! stores it and wakes the report task; the send policy decides what goes
-//! out. No reply or a bad one, twice in a row: it stores
+//! The meter only answers when asked. The task first sends the setup frames
+//! that an original communication module sends, then every `min_interval`
+//! the poll frame (see `crates/sensostar`). It turns the answer into kind
+//! 5's section, stores it and wakes the report task; the send policy
+//! decides what goes out. No answer or a bad one, twice in a row: it stores
 //! `Heatmeter::MISSING`, so HA shows unknown values instead of old ones.
+//! After every failed try it sets the meter up again, so a meter reset or a
+//! replugged cable fixes itself.
 
 use core::cell::Cell;
 
@@ -16,8 +18,8 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, Instant, Ticker, Timer, with_deadline};
 use esp_hal::Async;
 use esp_hal::uart::Uart;
-use mbus::Reply;
 use proto::Heatmeter;
+use sensostar::Reply;
 
 use crate::{config, report};
 
@@ -26,23 +28,22 @@ use crate::{config, report};
 pub static LATEST: Mutex<CriticalSectionRawMutex, Cell<Option<Heatmeter>>> =
     Mutex::new(Cell::new(None));
 
-/// The node powers the bus, so after a power-on the meter's M-Bus side
-/// starts together with the node. Give it a moment before the first poll.
-const POWER_UP: Duration = Duration::from_secs(3);
-
 /// How many times a poll is tried before its values count as missing.
 const TRIES: u32 = 2;
 
-/// Why a poll brought no values. Logged, then the poll is tried again.
+/// Why a try brought no values. Logged, then the meter is set up again.
 #[derive(defmt::Format)]
 enum Failure {
-    /// The request didn't go out.
+    /// A request didn't go out.
     Write(esp_hal::uart::TxError),
     /// A parity, framing or overflow error on the line.
     Read(esp_hal::uart::RxError),
-    /// No complete frame before `mbus::REPLY_TIMEOUT_MS`.
+    /// The setup frame with this number (from 1) got no answer before
+    /// `sensostar::REPLY_TIMEOUT_MS`.
+    NoSetupAnswer { frame: usize },
+    /// No complete frame before `sensostar::REPLY_TIMEOUT_MS`.
     NoReply { received: usize },
-    /// A complete frame that `mbus::parse` refused.
+    /// A complete frame that `sensostar::parse` refused.
     Bad(&'static str),
 }
 
@@ -56,27 +57,27 @@ enum Failure {
 )]
 pub async fn task(mut uart: Uart<'static, Async>) {
     info!(
-        "heatmeter: polling address {=u8:#04x} every {} s at {} baud",
-        mbus::ADDRESS,
+        "heatmeter: polling the SensoStar every {} s at {} baud",
         config::MIN_INTERVAL_S,
-        mbus::BAUD
+        sensostar::BAUD
     );
-    Timer::after(POWER_UP).await;
+    // Whether the setup frames went through since the last failure.
+    let mut set_up = false;
     // The first reply goes to the log as hex: it shows which records the
-    // meter sends, and makes a test for crates/mbus.
+    // meter sends, and makes a test for crates/sensostar.
     let mut first_reply_logged = false;
     let mut ticker = Ticker::every(Duration::from_secs(config::MIN_INTERVAL_S.into()));
     loop {
         let mut polled = None;
         for attempt in 1..=TRIES {
-            match poll(&mut uart, &mut first_reply_logged).await {
+            match read(&mut uart, &mut set_up, &mut first_reply_logged).await {
                 Ok(meter) => {
                     polled = Some(meter);
                     break;
                 }
                 Err(failure) => warn!("heatmeter: try {} of {}: {}", attempt, TRIES, failure),
             }
-            Timer::after_millis(mbus::TURNAROUND_MS).await;
+            Timer::after_millis(sensostar::GAP_MS).await;
         }
         let section = match polled {
             Some(meter) => {
@@ -105,7 +106,46 @@ pub async fn task(mut uart: Uart<'static, Async>) {
     }
 }
 
-/// One poll: reset the meter, ask for its data and parse the reply.
+/// One try: sets the meter up unless it is already, then polls it. After a
+/// failure, the next try sets it up again.
+#[allow(
+    clippy::large_stack_frames,
+    reason = "clippy counts the reply's buffer and the UART futures as stack, but this \
+    future lives in the task's, which Embassy keeps in static memory"
+)]
+async fn read(
+    uart: &mut Uart<'static, Async>,
+    set_up: &mut bool,
+    first_reply_logged: &mut bool,
+) -> Result<Heatmeter, Failure> {
+    if !*set_up {
+        setup(uart).await?;
+        *set_up = true;
+    }
+    let result = poll(uart, first_reply_logged).await;
+    *set_up = result.is_ok();
+    result
+}
+
+/// Sends the setup frames, each after the answer to the one before.
+#[allow(
+    clippy::large_stack_frames,
+    reason = "clippy counts the reply's buffer and the UART futures as stack, but this \
+    future lives in the task's, which Embassy keeps in static memory"
+)]
+async fn setup(uart: &mut Uart<'static, Async>) -> Result<(), Failure> {
+    for (i, frame) in sensostar::SETUP.iter().enumerate() {
+        let reply = ask(uart, frame, Reply::answered).await?;
+        if !reply.answered() {
+            return Err(Failure::NoSetupAnswer { frame: i + 1 });
+        }
+        Timer::after_millis(sensostar::GAP_MS).await;
+    }
+    info!("heatmeter: the meter is set up");
+    Ok(())
+}
+
+/// One poll: ask for the meter's values and parse the reply.
 #[allow(
     clippy::large_stack_frames,
     reason = "clippy counts the reply's buffer and the UART futures as stack, but this \
@@ -115,56 +155,46 @@ async fn poll(
     uart: &mut Uart<'static, Async>,
     first_reply_logged: &mut bool,
 ) -> Result<Heatmeter, Failure> {
-    drain(uart);
-    send(uart, &mbus::snd_nke(mbus::ADDRESS)).await?;
-    // A meter that missed the reset still answers the request, at worst
-    // with its last reply again: better than no values.
-    if !acked(uart).await? {
-        warn!("heatmeter: no ack to the reset");
-    }
-    Timer::after_millis(mbus::TURNAROUND_MS).await;
-
-    drain(uart);
-    send(uart, &mbus::req_ud2(mbus::ADDRESS)).await?;
-    let mut reply = Reply::new();
-    let deadline = Instant::now() + Duration::from_millis(mbus::REPLY_TIMEOUT_MS);
-    let mut chunk = [0u8; 32];
-    let frame = loop {
-        match with_deadline(deadline, uart.read_async(&mut chunk)).await {
-            Ok(Ok(n)) => {
-                if reply.push(&chunk[..n]) {
-                    // Can't fail: `push` just said the frame is complete.
-                    break reply.frame().unwrap();
-                }
-            }
-            Ok(Err(e)) => return Err(Failure::Read(e)),
-            Err(_) => {
-                return Err(Failure::NoReply {
-                    received: reply.received(),
-                });
-            }
-        }
+    let reply = ask(uart, &sensostar::POLL, |reply| reply.frame().is_some()).await?;
+    let Some(frame) = reply.frame() else {
+        return Err(Failure::NoReply {
+            received: reply.received(),
+        });
     };
     if !*first_reply_logged {
         info!("heatmeter: first reply {=[u8]:02x}", frame);
         *first_reply_logged = true;
     }
-    mbus::parse(frame).map_err(|e| Failure::Bad(e.reason()))
+    sensostar::parse(frame).map_err(|e| Failure::Bad(e.reason()))
 }
 
-/// Waits up to `mbus::ACK_TIMEOUT_MS` for the meter's ack. Bytes before it
-/// (an echo of the request, say) don't matter.
-async fn acked(uart: &mut Uart<'static, Async>) -> Result<bool, Failure> {
-    let deadline = Instant::now() + Duration::from_millis(mbus::ACK_TIMEOUT_MS);
-    let mut chunk = [0u8; 8];
-    loop {
+/// Sends `request` and collects the answer until `done` says it's complete,
+/// or until `sensostar::REPLY_TIMEOUT_MS` after the request's end.
+#[allow(
+    clippy::large_stack_frames,
+    reason = "clippy counts the reply's buffer and the UART futures as stack, but this \
+    future lives in the task's, which Embassy keeps in static memory"
+)]
+async fn ask(
+    uart: &mut Uart<'static, Async>,
+    request: &[u8],
+    done: fn(&Reply) -> bool,
+) -> Result<Reply, Failure> {
+    drain(uart);
+    send(uart, request).await?;
+    let mut reply = Reply::new();
+    let deadline = Instant::now() + Duration::from_millis(sensostar::REPLY_TIMEOUT_MS);
+    let mut chunk = [0u8; 32];
+    while !done(&reply) {
         match with_deadline(deadline, uart.read_async(&mut chunk)).await {
-            Ok(Ok(n)) if mbus::is_ack(&chunk[..n]) => return Ok(true),
-            Ok(Ok(_)) => {}
+            Ok(Ok(n)) => {
+                reply.push(&chunk[..n]);
+            }
             Ok(Err(e)) => return Err(Failure::Read(e)),
-            Err(_) => return Ok(false),
+            Err(_) => break,
         }
     }
+    Ok(reply)
 }
 
 /// Writes a request and waits until its last bit is out, so that what comes

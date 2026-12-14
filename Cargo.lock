@@ -1409,13 +1409,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mbus"
-version = "0.1.0"
-dependencies = [
- "proto",
-]
-
-[[package]]
 name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1469,11 +1462,11 @@ dependencies = [
  "heapless 0.9.3",
  "lora-phy",
  "lp-shared",
- "mbus",
  "onewire",
  "policy",
  "proto",
  "pyromat",
+ "sensostar",
  "static_cell",
 ]
 
@@ -1752,6 +1745,13 @@ name = "semihosting"
 version = "0.1.25"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8e4abf97879f4e80db69a9fba7bd64998e9bdad25f58ef045a778e191172fd4"
+
+[[package]]
+name = "sensostar"
+version = "0.1.0"
+dependencies = [
+ "proto",
+]
 
 [[package]]
 name = "serde"

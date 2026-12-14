@@ -1,60 +1,60 @@
-//! Wired M-Bus (EN 13757-2 and -3): the requests to a heat meter, and its
-//! reply.
+//! The Engelmann SensoStar U heat meter, read through the UART of its
+//! module slot: the requests to the meter, and its reply.
 //!
-//! The node is the bus master. Each poll it resets the meter with
-//! [`snd_nke`] (the meter answers [`ACK`]), then asks for the data with
-//! [`req_ud2`]. [`Reply`] collects the answer's bytes until the long frame
-//! is complete, and [`parse`] turns it into kind 5's section.
+//! The node takes a communication module's place on the meter's internal
+//! connector. There the meter speaks M-Bus frames (EN 13757-2 and -3) at
+//! 2400 baud 8E1, but it wants Engelmann's own requests: the [`SETUP`]
+//! frames once, then [`POLL`] for each reading. They are the bytes
+//! [esphome-sensostar](https://github.com/STB3/esphome-sensostar) (MIT)
+//! recorded from an original module; what they mean isn't known. [`Reply`]
+//! collects an answer's bytes, and [`parse`] turns the answer to [`POLL`]
+//! into kind 5's section.
 //!
 //! [`parse`] picks the meter's current values from the standard data
-//! records, so any M-Bus heat meter works, not just one model.
+//! records, so it reads them in whatever units the meter is set up for.
 #![cfg_attr(not(test), no_std)]
 
 use proto::Heatmeter;
 
-/// The bus runs at 2400 baud, 8 data bits, even parity, 1 stop bit (8E1).
+/// The meter's UART runs at 2400 baud, 8 data bits, even parity, 1 stop bit
+/// (8E1).
 pub const BAUD: u32 = 2400;
 
-/// Primary address 0xFE: every meter on the bus answers it, whatever its
-/// own address. With one meter per bus, there's no address to configure.
-pub const ADDRESS: u8 = 0xFE;
-
-/// The meter's one-byte answer to [`snd_nke`].
+/// One way the meter answers a setup frame: this one byte. The other is a
+/// frame.
 pub const ACK: u8 = 0xE5;
 
 /// The longest frame: `68 L L 68`, L bytes (C, A, CI and the data, at most
 /// 255), the checksum and `16`.
 pub const MAX_FRAME_LEN: usize = 255 + 6;
 
-/// How long to wait for the [`ACK`], counted from the end of the request.
-/// A meter starts its answer within 330 bit times + 50 ms, which is 188 ms
-/// at 2400 baud; 300 ms leaves room for a slow one.
-pub const ACK_TIMEOUT_MS: u64 = 300;
-
-/// How long to wait for the whole reply, counted from the end of the
-/// request: up to 188 ms before it starts, then 11 bits per byte, which is
-/// 1.2 s for the longest frame. 2 s leaves room for short pauses between
-/// bytes.
+/// How long to wait for an answer, counted from the end of the request:
+/// esphome-sensostar allows 500 ms before it starts, then it takes 11 bits
+/// per byte, which is 1.2 s for the longest frame. 2 s leaves room for
+/// short pauses between bytes.
 pub const REPLY_TIMEOUT_MS: u64 = 2000;
 
-/// The pause after the meter's answer, or after giving up on it, before the
-/// next request. The standard asks for at least 11 bit times (4.6 ms); 50 ms
-/// also suits meters that are slow to listen again.
-pub const TURNAROUND_MS: u64 = 50;
+/// The pause after an answer, or after giving up on one, before the next
+/// request. esphome-sensostar waits 20 ms after the last byte it received.
+pub const GAP_MS: u64 = 20;
 
-/// The start byte of a short frame, like the requests.
-const SHORT_START: u8 = 0x10;
-/// The start byte of a long frame, like the reply. It comes twice.
+/// The start byte of a long frame. It comes twice.
 const LONG_START: u8 = 0x68;
 /// The last byte of every frame.
 const STOP: u8 = 0x16;
 
-/// C field SND_NKE: resets the meter's link.
-const C_SND_NKE: u8 = 0x40;
-/// C field REQ_UD2 with FCV = 1 and FCB = 1. After SND_NKE, the first
-/// request must carry FCB = 1 to get fresh data; since every poll starts
-/// with SND_NKE, it never needs to toggle.
-const C_REQ_UD2: u8 = 0x7B;
+/// The address in every request: FE, which a meter answers whatever its
+/// own address.
+const ADDRESS: u8 = 0xFE;
+/// C field SND_UD, data to the meter, as the recorded requests have it: 53
+/// (FCV set, FCB clear) in all but one setup frame, which has 73 (FCB set).
+/// The poll never toggles FCB, yet esphome-sensostar gets current values
+/// every time.
+const C_SND_UD: u8 = 0x53;
+const C_SND_UD_FCB: u8 = 0x73;
+/// CI field 51: data to the meter, here Engelmann's own (DIF 0F, then
+/// manufacturer data).
+const CI_SEND: u8 = 0x51;
 /// C field RSP_UD, the meter's data. A meter may also set its ACD and DFC
 /// bits, so these are masked off before comparing.
 const C_RSP_UD: u8 = 0x08;
@@ -88,38 +88,84 @@ const VIFE_ERROR_FLAGS: u8 = 0x17;
 /// The standard allows at most 10 DIFEs and 10 VIFEs per record.
 const MAX_EXTENSIONS: usize = 10;
 
-/// SND_NKE: resets the meter's link, so the next [`req_ud2`] gets fresh
-/// data and the first part of its reply. The meter answers [`ACK`].
-pub fn snd_nke(address: u8) -> [u8; 5] {
-    short_frame(C_SND_NKE, address)
+/// The setup frames, in order: send one, wait for its answer ([`ACK`] or a
+/// frame) and [`GAP_MS`], then send the next. Then the meter answers
+/// [`POLL`].
+pub const SETUP: [&[u8]; 5] = [&SETUP_1, &SETUP_2, &SETUP_3, &SETUP_4, &SETUP_5];
+
+const SETUP_1: [u8; 14] = request(C_SND_UD, &[0x0F, 0x00, 0x00, 0x04, 0x5C]);
+const SETUP_2: [u8; 15] = request(C_SND_UD, &[0x0F, 0x00, 0x00, 0x00, 0x59, 0x2D]);
+const SETUP_3: [u8; 14] = request(C_SND_UD_FCB, &[0x0F, 0x00, 0x00, 0x00, 0x5D]);
+/// 112 data bytes, the last 98 of them zero, as recorded.
+const SETUP_4: [u8; 121] = request(
+    C_SND_UD,
+    &padded::<112>(&[
+        0x0F, 0x00, 0x00, 0x06, 0x5C, 0x09, 0x02, 0x00, 0x00, 0x8F, 0xAD, 0xCE, 0xE5, 0xC7,
+    ]),
+);
+const SETUP_5: [u8; 15] = request(C_SND_UD, &[0x0F, 0x00, 0x00, 0x00, 0x59, 0x0C]);
+
+/// Asks for the meter's current values. The meter answers with RSP_UD,
+/// which [`parse`] reads.
+pub const POLL: [u8; 23] = request(
+    C_SND_UD,
+    &[
+        0x0F, 0x00, 0x00, 0x01, 0x59, 0x02, 0x03, 0x04, 0x06, 0x05, 0x07, 0x08, 0x09, 0x0B,
+    ],
+);
+
+/// A long frame to the meter: `68 L L 68`, `c`, [`ADDRESS`], [`CI_SEND`],
+/// `data`, the checksum (the sum from C on) and `16`. `N` is `data`'s
+/// length + 9; anything else fails the build.
+const fn request<const N: usize>(c: u8, data: &[u8]) -> [u8; N] {
+    assert!(N == data.len() + 9 && data.len() + 3 <= 255);
+    let l = (data.len() + 3) as u8;
+    let mut frame = [0; N];
+    frame[0] = LONG_START;
+    frame[1] = l;
+    frame[2] = l;
+    frame[3] = LONG_START;
+    frame[4] = c;
+    frame[5] = ADDRESS;
+    frame[6] = CI_SEND;
+    let mut i = 0;
+    while i < data.len() {
+        frame[7 + i] = data[i];
+        i += 1;
+    }
+    let mut checksum: u8 = 0;
+    let mut i = 4;
+    while i < N - 2 {
+        checksum = checksum.wrapping_add(frame[i]);
+        i += 1;
+    }
+    frame[N - 2] = checksum;
+    frame[N - 1] = STOP;
+    frame
 }
 
-/// REQ_UD2 with FCB = 1: asks for the meter's data, as the first request
-/// after [`snd_nke`].
-pub fn req_ud2(address: u8) -> [u8; 5] {
-    short_frame(C_REQ_UD2, address)
+/// `head`, then zeros up to `N` bytes.
+const fn padded<const N: usize>(head: &[u8]) -> [u8; N] {
+    let mut out = [0; N];
+    let mut i = 0;
+    while i < head.len() {
+        out[i] = head[i];
+        i += 1;
+    }
+    out
 }
 
-/// `10 C A CS 16`. The checksum is C + A.
-fn short_frame(c: u8, address: u8) -> [u8; 5] {
-    [SHORT_START, c, address, c.wrapping_add(address), STOP]
-}
-
-/// Whether the bytes that came after [`snd_nke`] hold the meter's [`ACK`].
-/// An echo of the request may come first; it has no E5.
-pub fn is_ack(bytes: &[u8]) -> bool {
-    bytes.contains(&ACK)
-}
-
-/// Collects the bytes of the meter's answer to [`req_ud2`] until its long
-/// frame is complete. Bytes before the frame's first `68` are skipped: some
-/// master circuits echo the node's own request, which has none. A header
-/// that can't be right (the two L differ, L < 3, no second `68`) starts
-/// over at the next `68`.
+/// Collects the bytes of the meter's answer until its long frame is
+/// complete. Bytes before the frame's first `68` are skipped, but an
+/// [`ACK`] among them is noted: it answers a setup frame. A header that
+/// can't be right (the two L differ, L < 3, no second `68`) starts over at
+/// the next `68`.
 pub struct Reply {
     buf: [u8; MAX_FRAME_LEN],
     /// Bytes kept so far.
     len: usize,
+    /// An [`ACK`] came before any frame.
+    acked: bool,
 }
 
 impl Reply {
@@ -127,6 +173,7 @@ impl Reply {
         Self {
             buf: [0; MAX_FRAME_LEN],
             len: 0,
+            acked: false,
         }
     }
 
@@ -138,6 +185,7 @@ impl Reply {
                 break;
             }
             if self.len == 0 && byte != LONG_START {
+                self.acked |= byte == ACK;
                 continue;
             }
             // Can't overflow: a valid header limits the frame to L + 6 bytes,
@@ -157,7 +205,13 @@ impl Reply {
         (self.len >= 4 && self.len == usize::from(self.buf[1]) + 6).then(|| &self.buf[..self.len])
     }
 
-    /// How many bytes it kept so far, for the log when no frame came.
+    /// Whether a setup frame got its answer: an [`ACK`] or a whole frame.
+    pub fn answered(&self) -> bool {
+        self.acked || self.frame().is_some()
+    }
+
+    /// How many bytes of a frame it kept so far, for the log when no frame
+    /// came.
     pub fn received(&self) -> usize {
         self.len
     }
@@ -673,20 +727,52 @@ mod tests {
         00 DB 10 5A 07 03 00 DB 10 5E 07 05 00 84 8F 0F 6D 00 00 E1 F1 04 6D 04 0C 8D 11 0F 09 07 \
         00 66 01 7D 16";
 
+    /// Byte for byte as esphome-sensostar sends them
+    /// (components/SensoStar_MBus/sensostar.cpp), with the checksums it
+    /// computes at runtime for the 4th setup frame and the poll.
     #[test]
     fn requests() {
-        assert_eq!(snd_nke(ADDRESS), [0x10, 0x40, 0xFE, 0x3E, 0x16]);
-        assert_eq!(req_ud2(ADDRESS), [0x10, 0x7B, 0xFE, 0x79, 0x16]);
-        assert_eq!(snd_nke(0x05), [0x10, 0x40, 0x05, 0x45, 0x16]);
+        assert_eq!(SETUP[0], hex("68 08 08 68 53 FE 51 0F 00 00 04 5C 11 16"));
+        assert_eq!(
+            SETUP[1],
+            hex("68 09 09 68 53 FE 51 0F 00 00 00 59 2D 37 16")
+        );
+        assert_eq!(SETUP[2], hex("68 08 08 68 73 FE 51 0F 00 00 00 5D 2E 16"));
+        assert_eq!(
+            SETUP[3][..21],
+            hex("68 73 73 68 53 FE 51 0F 00 00 06 5C 09 02 00 00 8F AD CE E5 C7")
+        );
+        assert_eq!(SETUP[3][21..119], [0; 98]);
+        assert_eq!(SETUP[3][119..], hex("D4 16"));
+        assert_eq!(
+            SETUP[4],
+            hex("68 09 09 68 53 FE 51 0F 00 00 00 59 0C 16 16")
+        );
+        assert_eq!(
+            POLL,
+            hex("68 11 11 68 53 FE 51 0F 00 00 01 59 02 03 04 06 05 07 08 09 0B 42 16")[..]
+        );
     }
 
     #[test]
-    fn ack() {
-        assert!(is_ack(&[ACK]));
-        // After an echo of the request.
-        assert!(is_ack(&[0x10, 0x40, 0xFE, 0x3E, 0x16, ACK]));
-        assert!(!is_ack(&snd_nke(ADDRESS)));
-        assert!(!is_ack(&[]));
+    fn reply_notes_an_ack() {
+        let mut reply = Reply::new();
+        assert!(!reply.answered());
+        assert!(!reply.push(&[0x00, ACK]));
+        assert!(reply.answered());
+        assert_eq!(reply.frame(), None);
+        // An E5 inside a frame is data, not an ack.
+        let frame = frame_with(&[0x01, 0x59, ACK]);
+        let mut reply = Reply::new();
+        assert!(reply.push(&frame));
+        assert!(reply.answered());
+        assert!(!reply.acked);
+        // A frame alone answers a setup frame, too.
+        let mut reply = Reply::new();
+        assert!(!reply.push(&frame[..10]));
+        assert!(!reply.answered());
+        assert!(reply.push(&frame[10..]));
+        assert!(reply.answered());
     }
 
     #[test]
@@ -1046,12 +1132,12 @@ mod tests {
     }
 
     #[test]
-    fn reply_skips_an_echo_and_takes_chunks() {
+    fn reply_skips_bytes_before_the_frame_and_takes_chunks() {
         let frame = hex(KAMSTRUP_MULTICAL_601);
         let mut reply = Reply::new();
         assert_eq!(reply.frame(), None);
-        // The echo of the request comes first.
-        assert!(!reply.push(&req_ud2(ADDRESS)));
+        // Noise on the line before the frame.
+        assert!(!reply.push(&[0x00, 0x16, 0xFF]));
         assert_eq!(reply.received(), 0);
         let (first, rest) = frame.split_at(100);
         assert!(!reply.push(&first[..3]));
