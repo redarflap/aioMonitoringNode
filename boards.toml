@@ -27,6 +27,13 @@ radio = "sx127x"
 lora = { sck = 36, mosi = 35, miso = 37, cs = 5, rst = 6 } # DIO0 is wired, but to an unknown GPIO
 uart = { rx = 17 }                                        # from the Eder; TX on GPIO 18 is wired but unused
 
+[boards.feather-s3-meter] # the heat meter's: an old FeatherS3 (FS3-01), wired like the legacy FeatherS3s
+chip = "esp32s3"
+radio = "sx127x"
+lora = { sck = 36, mosi = 35, miso = 37, cs = 5, rst = 6 } # no DIO0, so the firmware polls the radio
+onewire = [1]                                             # both DS18B20s share this bus
+uart = { tx = 18, rx = 17 }                               # to the heat meter's module slot: TX to its pin 5, RX to its pin 6
+
 [boards.pyromat-s3] # placeholders: the real pins are still unknown
 chip = "esp32s3"
 radio = "sx127x"

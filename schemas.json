@@ -418,6 +418,7 @@
       "name": "heatmeter",
       "heartbeat": 300,
       "sources": [
+        "ds18b20",
         "heatmeter"
       ]
     },

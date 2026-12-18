@@ -23,18 +23,20 @@ Built and committed, but not yet tried on a board. Delete each line once it pass
 
 Before wiring:
 - Check that the meter has "Modul" on the top edge of its front cover. Without it, there's no module connector.
-- Set the real UART pins of the node's board in `boards.toml`. `uart = { tx = 6, rx = 7 }` on `c6-dev` is a placeholder.
-- On the meter's 12-pin module connector, measure the idle level of pin 6 (the meter's TX) against pin 2 (GND): it's the meter's logic level. If it isn't close to 3.3 V, put a level shifter between the ESP and the meter.
+- The board is an old FeatherS3 (`feather-s3-meter` in `boards.toml`). Compare its GPIO labels with that entry: the pins come from the legacy FeatherS3 projects, not from this board revision (FS3-01).
+- On the meter's 12-pin module connector, measure the idle level of pin 6 (the meter's TX) against pin 2 (GND): it's the meter's logic level. If it isn't close to 3.3 V, put a level shifter between the ESP and the meter. Never a MAX3232: its RS-232 levels could damage the meter.
 
 Wire the connector:
 
 | Meter pin | Connect to |
 |---|---|
 | 2 | GND |
-| 5 (meter RX) | the ESP's TX |
-| 6 (meter TX) | the ESP's RX |
+| 5 (meter RX) | GPIO 18 (the ESP's TX), through 1 kΩ |
+| 6 (meter TX) | GPIO 17 (the ESP's RX), through 1 kΩ |
 | 10 | a 56 kΩ resistor to GND |
 | 3 | nothing: the node never runs from the meter's battery |
+
+Wire both DS18B20s to GPIO 1, 3V3 and GND, with one 4.7 kΩ pull-up from GPIO 1 to 3V3. Power the board over USB.
 
 Then paste the new `decoder/decode.js` into the Node-RED function node and run `cargo xtask run heatmeter`.
 
@@ -49,6 +51,7 @@ Then paste the new `decoder/decode.js` into the Node-RED function node and run `
 - **The 8 error flags:** they're off, unless the meter's display shows an error.
   - Their bit meanings come only from esphome-sensostar. If one turns on, compare it with the error code on the display.
   - Flags that stay unknown mean the reply has no `FD 17` record.
+- **The DS18B20s:** the log lists both ROM codes with their `sensor_id`, and they appear in HA as `ds18b20 <sensor_id>` under the heatmeter device.
 - **Over a day:** the meter answers every poll (every 30 s), and after the first setup the log shows none again.
   - If the meter stops answering, raise `min_interval`: it runs on its own battery.
   - If values change only every few minutes, the meter measures slowly on battery. esphome-sensostar's board tells the meter it has outside power; the node doesn't yet.
