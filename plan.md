@@ -24,7 +24,10 @@ Built and committed, but not yet tried on a board. Delete each line once it pass
 Before wiring:
 - Check that the meter has "Modul" on the top edge of its front cover. Without it, there's no module connector.
 - The board is an old FeatherS3 (`feather-s3-meter` in `boards.toml`). Compare its GPIO labels with that entry: the pins come from the legacy FeatherS3 projects, not from this board revision (FS3-01).
-- On the meter's 12-pin module connector, measure the idle level of pin 6 (the meter's TX) against pin 2 (GND): it's the meter's logic level. If it isn't close to 3.3 V, put a level shifter between the ESP and the meter. Never a MAX3232: its RS-232 levels could damage the meter.
+- Count the connector's pins from [esphome-sensostar's photo](https://github.com/STB3/esphome-sensostar/blob/main/pictures/Sensostar_internal_connector.png): pin 1 is bottom right, pin 2 bottom left. Its schematics number the connector mirrored.
+- The meter's logic level is about 3 V, not inverted: esphome-sensostar's boards supply the meter with 3.0–3.3 V and connect its UART straight to the ESP through 100 Ω. So no level shifter, and never a MAX3232: its RS-232 levels could damage the meter.
+- As a quick check, measure the idle level of pin 6 (the meter's TX) against pin 2 (GND): about 3 V, at most 3.6 V.
+- Keep the meter's own battery plugged in. esphome-sensostar unplugs it only because its board supplies the meter through pin 3, and warns that the meter may stop working for good after a longer time without power.
 
 Wire the connector:
 
@@ -52,9 +55,9 @@ Then paste the new `decoder/decode.js` into the Node-RED function node and run `
   - Their bit meanings come only from esphome-sensostar. If one turns on, compare it with the error code on the display.
   - Flags that stay unknown mean the reply has no `FD 17` record.
 - **The DS18B20s:** the log lists both ROM codes with their `sensor_id`, and they appear in HA as `ds18b20 <sensor_id>` under the heatmeter device.
-- **Over a day:** the meter answers every poll (every 30 s), and after the first setup the log shows none again.
+- **Over a day:** the meter answers every poll (every 2 minutes), and after the first setup the log shows none again.
   - If the meter stops answering, raise `min_interval`: it runs on its own battery.
-  - If values change only every few minutes, the meter measures slowly on battery. esphome-sensostar's board tells the meter it has outside power; the node doesn't yet.
+  - New values come only every 2 minutes, so `min_interval` is 120 s. esphome-sensostar gets them every 10 s with a 15 kΩ resistor between pins 12 and 14 of the meter's second connector (the display then shows a plug). Leave it out: it probably drains the meter's battery faster.
 - **Unplugging:** with the cable unplugged, the values turn unknown within one `min_interval`. Plugged back in, the next try sets the meter up again and the values come back.
 
 ### Deep sleep on dev-c6-sleep and dev-s3-sleep (step 6)

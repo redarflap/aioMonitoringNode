@@ -81,6 +81,6 @@ board = "feather-s3-meter"
 node_id = 5
 power = "always-on"
 heartbeat = 300      # s
-min_interval = 30    # s
+min_interval = 120   # s: the meter has new values only every 2 minutes, and answering costs its battery
 sources.heatmeter = {}
 sources.ds18b20 = { max_per_bus = 2 }
