@@ -68,7 +68,10 @@ The LP core reaches only IO0–7, and the ADC only IO0–6.
 - **1-Wire protection:** 100 Ω in series and an ESD diode on each data line.
 - **RJ11 pinout:** GND–3V3–DATA–GND would survive a crossed cable, but needs a matching daisy-chain board.
 - **D501 (USB Schottky):** remove it. U301 (LM66200) already blocks reverse current. Keep D3, which protects against swapped VIN wires.
-- **R1 (EN pull-up):** 10 kΩ instead of 100 kΩ, Espressif's usual value.
+- **USB:** on the built v1.0 the connection drops when the cable is touched; flashing works. Most likely the connector's solder joints, so make its small pads 0.3–0.5 mm longer towards the outside. Also worth fixing:
+  - **R1 (EN pull-up):** 10 kΩ instead of 100 kΩ, Espressif's usual value. With 100 kΩ, noise can reset the chip, and every reset drops USB.
+  - **5 V input:** at least 10 µF near the USB connector. v1.0 has 1 µF near the LDO, and 4.7 µF more than 30 mm away.
+  - **D+ and D−:** footprints for 22 Ω in series, close to the ESP32 (recommended by Espressif), and ESD protection at the connector.
 - **U2 (LDO):** RT9080 instead of NCP167. The pins differ, so it needs a new footprint.
 - **ADC connectors:** connect pin 2 to GND. It's unconnected on v1.0.
 - **Antenna trace:** 14 mil instead of 6.2 mil for 50 Ω on the JLC04161H-7628 stackup. A small gain, since it's only 9 mm long.

@@ -15,6 +15,12 @@ What to build next, simplest first. `ARCHITECTURE.md` has the target design.
 
 **Check:** every node shows up in HA, and `reserved_node_ids` is empty.
 
+## 9. New Pyromat board
+
+A custom ESP32-C6 board to replace the S3 one in `pyromat-gateway`. Status, decisions and what to measure first: `docs/pyromat-board.md`. Start only when the user says so. Ideas for later boards: `docs/next-board.md`.
+
+**Check:** the new board sends the same values as the old one.
+
 ## Open hardware checks
 
 Built and committed, but not yet tried on a board. Delete each line once it passes.
