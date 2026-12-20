@@ -52,7 +52,7 @@ Wish list for one compact, general-purpose node board that replaces `SensorNodeC
 | IO1 | rail switch |
 | IO2, IO3, IO4 | ADC or pulse input |
 | IO5–7 | universal ports 1–3 |
-| IO8 | spare (boot pin: must not be low while flashing) |
+| IO8 | spare (boot pin: needs a 10 kΩ pull-up, it must be high while flashing) |
 | IO9 | BOOT button |
 | IO10, IO11 | spare, on solder pads (second serial or CAN) |
 | IO12, IO13 | USB |
