@@ -33,6 +33,7 @@ Wish list for one compact, general-purpose node board that replaces `SensorNodeC
 
 ## Fit only if needed
 
+- **2.4 GHz antenna** on the WROOM-1U's socket, for the debug mode over Wi-Fi (step 10 in `plan.md`).
 - **Battery:** charger, connector, and a 2 × 1 MΩ divider with 100 nF (`divider = 2.0`).
 - **ADC inputs:** one footprint that takes NTC, 4–20 mA, voltage or current clamp, depending on the resistors fitted.
 - **I²C connector (Qwiic)** for humidity or pressure sensors, wired to ports 2 and 3 (IO6 and IO7 are the LP core's I²C pins).
@@ -72,6 +73,7 @@ The LP core reaches only IO0–7, and the ADC only IO0–6.
   - **R1 (EN pull-up):** 10 kΩ instead of 100 kΩ, Espressif's usual value. With 100 kΩ, noise can reset the chip, and every reset drops USB.
   - **5 V input:** at least 10 µF near the USB connector. v1.0 has 1 µF near the LDO, and 4.7 µF more than 30 mm away.
   - **D+ and D−:** footprints for 22 Ω in series, close to the ESP32 (recommended by Espressif), and ESD protection at the connector.
+- **Buttons:** v1.0's are tiny and flimsy. Use the 6 × 6 mm Omron B3F-1000 (LCSC C93157, through hole).
 - **U2 (LDO):** RT9080 instead of NCP167. The pins differ, so it needs a new footprint.
 - **ADC connectors:** connect pin 2 to GND. It's unconnected on v1.0.
 - **Antenna trace:** 14 mil instead of 6.2 mil for 50 Ω on the JLC04161H-7628 stackup. A small gain, since it's only 9 mm long.
@@ -95,4 +97,4 @@ The LM66200 from v1.0 can replace Q1, D2 and R11: it picks the higher input, so 
 ## Leave out
 
 - **Relays:** nodes only send, so nothing could switch them.
-- **Display and Wi-Fi antenna:** they cost space or power, and the firmware uses neither.
+- **Display:** it costs space and power, and the firmware doesn't use one.

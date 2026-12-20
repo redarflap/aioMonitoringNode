@@ -9,6 +9,7 @@ What to build next, simplest first. `ARCHITECTURE.md` has the target design.
 
 ## 8. Reflash the legacy nodes
 
+- First, give every board's flash two firmware slots (a partition table for `espflash`, smallest flash 4 MB). Updates over Wi-Fi (step 10) need them, and changing them later means another USB flash of every node.
 - temp-stations = `battery` + `ds18b20`, deep sleep. The gateways are in `nodes.toml` already: `eder-gateway` and `pyromat-gateway` (set the real pins of `pyromat-s3` first).
 - One node at a time: reflash, then remove its ID from `reserved_node_ids`.
 - When all are done: delete the legacy Node-RED flow and `docs/legacy-porting.md`.
@@ -17,9 +18,22 @@ What to build next, simplest first. `ARCHITECTURE.md` has the target design.
 
 ## 9. New Pyromat board
 
-A custom ESP32-C6 board to replace the S3 one in `pyromat-gateway`. Status, decisions and what to measure first: `docs/pyromat-board.md`. Start only when the user says so. Ideas for later boards: `docs/next-board.md`.
+A custom ESP32-C6 board to replace the S3 one in `pyromat-gateway`. Status, decisions, measurements and order list: `docs/pyromat-board.md`. Start only when the user says so. Ideas for later boards: `docs/next-board.md`.
 
 **Check:** the new board sends the same values as the old one.
+
+## 10. Debug mode over Wi-Fi
+
+Troubleshoot and update a node from a phone or laptop browser. How it behaves: "Debug mode" in `ARCHITECTURE.md`. In this order:
+
+1. Update the pinned esp-* crates together: `esp-radio` 1.0.0-rc.0 needs `esp-hal` 1.3, we use 1.2.2. Wi-Fi also needs a heap.
+2. The button starts the node's own Wi-Fi, with a password and the time limit.
+3. Status page: latest values, errors, uptime, "send a packet now".
+4. Firmware upload into the second slot. Find out first whether the bootloader goes back to the old firmware by itself when the new one fails.
+
+The live log stays on USB for now: it's compressed (`defmt`), so a phone browser can't read it.
+
+**Check:** a phone updates a node, and the node then sends as before. A broken upload doesn't stop it.
 
 ## Open hardware checks
 
@@ -93,6 +107,7 @@ On a spare board with a CAN transceiver: give its `boards.toml` entry `can = { t
 
 - Once a minute the log counts frames, those with values, and no errors. Errors but no frames: check CAN H/L and the bitrate.
 - The legacy gateway keeps working (listen-only never touches the bus).
+- Then unplug the legacy gateway: different frames must keep coming. It acknowledges frames and a listen-only node doesn't, so if nothing else on the bus does, the boiler repeats the same frame. In that case, switch TWAI to normal mode.
 - Temperatures, `rest_o2`, `rest_o2_target` and `fan_rpm` match the legacy "Holzkessel" sensors, without the legacy flips to 0 (like Rest-O2 Soll).
 - Write down `air_primary`, `air_secondary`, `valve_return_mixing` and `valve_buffer` next to the legacy "Klappe primär/sekundär", "Mischer Rücklauf" and "Holzkessel Status". Then, in `crates/proto/src/pyromat.rs`, give them divisors and units, narrow the flaps to `u8` if their raw values stay at or below 254, and rename `valve_buffer` to `status` if it matches "Holzkessel Status".
 - With the bus unplugged, the values turn unknown after 5 minutes.
