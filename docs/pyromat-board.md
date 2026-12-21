@@ -2,20 +2,22 @@
 
 A new board for the Pyromat gateway, ordered at JLCPCB and soldered by hand. General part choices and the fixes from v1.0 are in `next-board.md`.
 
-## Status (2026-12-20)
+## Status (2026-12-21)
 
-The schematic is approved. Next: placement (step 2), and the user gave the go for it. Nothing is placed, routed or ordered yet.
+The schematic is approved, all parts are placed, and the board is routed (2026-12-20, see "Routing"). On 2026-12-21 it got J6 and J7, holes for later RS-485 and RS-232 adapters, and was routed again (see "RS-485 and RS-232 headers"). The user's reviews changed the buttons, the space at USB-C and the WROOM's ground pad, and made the board smaller. A sanity check against the datasheets found no circuit errors; it moved three capacitors, added R16 and added routing notes (see "Sanity check"). Next: the user reviews the routing, then Gerber files and the order list. Nothing is ordered yet.
 
-- **Tool:** EasyEDA Pro 4.1.128 with its command line client (`easyeda-pro`, guide: https://prodocs.easyeda.com/docs/cli-for-ai.md). Drawing a schematic, the rule check and the netlist export work. Placement, autorouting and Gerber export are untested.
-- **Where to work:** the local project `Documents\EasyEDA-Pro\projects\Pyromat Node`, with the editor in half-offline mode. Never in `SensorNodeC6`. Backup from before the first write: `Documents\EasyEDA-Pro-backup-2026-12-20`.
+- **Tool:** EasyEDA Pro 4.1.128 with its command line client (`easyeda-pro`, guide: https://prodocs.easyeda.com/docs/cli-for-ai.md). Drawing a schematic, placement, autorouting, the rule checks, the netlist export and pictures (also in 3D) work. Gerber export is untested.
+- **Where to work:** the local project `Documents\EasyEDA-Pro\projects\Pyromat Node`, with the editor in half-offline mode. Never in `SensorNodeC6`. Backups: `Documents\EasyEDA-Pro-backup-2026-12-20` (before the first write), `Documents\EasyEDA-Pro\Pyromat Node backup before routing 2026-12-20`, `Documents\EasyEDA-Pro\Pyromat Node backup before RS-485 2026-12-21` and `… before RS-232 2026-12-21` (project and scripts each).
+- **Scripts:** `Documents\EasyEDA-Pro\Pyromat Node scripts`. `pcb\layout.py` holds all positions. `pcb\open.sh`, `run.sh` and `shut.sh` open the project, write the layout with checks and a picture, and close it. `pcb\reroute.sh` routes the whole board again in the open project: hand routes from `manual.py`, autorouter settings from `route.py`, then via cleanup, pours, labels and the design check.
+- **Pictures:** in the same `pcb` folder: `placement.png` and `placement-3d.png`; `routing-top.png`, `routing-inner1.png`, `routing-inner2.png` and `routing-bottom.png` from the editor; `route-top.png` and `route-bottom.png` drawn by script, with the pads; `j6-top.png`, `j6-bottom.png`, `j7-top.png` and `j7-bottom.png`, close-ups of the headers.
 - **What to reuse:** only `SensorNodeC6` was ever built. USB flashing works, LoRa probably too; 1-Wire is untested. The buck converter of the old Eder and Pyromat designs was never built.
 
 Steps, each reviewed by the user before the next:
 
-1. Schematic: done. The editor's netlist matches a separately written list of all 39 nets. Its rule check gives one warning, about the library's IPEX socket, which v1.0 already used.
-2. Placement and board outline (see "Placement notes"), then the 3D-printed case.
-3. Routing, design check, Gerber files and order list. The user checks the JLCPCB preview, uploads and pays.
-4. Order the minimum quantity, and fully test one board before soldering the rest. Test the buck converter first, without the ESP32.
+1. Schematic: done. The editor's netlist matches a separately written list of all 45 nets. Its rule check gives one warning, about the library's IPEX socket, which v1.0 already used.
+2. Placement and board outline: done and checked (see "Placement" and "Sanity check"). The 3D-printed case comes after it.
+3. Routing and design check: done (see "Routing"), waiting for the user's review. Then Gerber files and the order list. The user checks the JLCPCB preview, uploads and pays.
+4. Order the minimum quantity, and fully test one board before soldering the rest. Test the buck converter first, without the ESP32. Solder the small parts first and the D-Sub last: F1, D1 and D2 sit right next to its 12 mm tall body.
 5. Firmware: a `boards.toml` entry with the pins below, and `pyromat-gateway` switched to it. So far, the `pyromat` source has only been built for the S3.
 
 ## Schematic
@@ -24,11 +26,14 @@ Two pages: "Power and CAN" and "Node".
 
 | ESP32-C6 pin | Use |
 |---|---|
+| IO0 | RS-485 DE (J6) |
 | IO1 | sensor supply: low = off |
+| IO2, IO3 | RS-485 TX, RX (J6) |
+| IO4, IO5 | RS-232 RX, TX (J7) |
 | IO6 | 1-Wire |
 | IO8 | 10 kΩ pull-up, otherwise unused |
 | IO9 | BOOT button |
-| IO10, IO11 | CAN TX, CAN RX |
+| IO10, IO11 | CAN TX (through R16), CAN RX |
 | IO12, IO13 | USB D−, D+ |
 | IO15 | LED |
 | IO16, IO17 | debug pins TX, RX |
@@ -44,22 +49,85 @@ Added or changed while drawing:
 - **Debug pins:** four holes for 3.3 V, GND, TX and RX. They show the boot log and allow flashing if USB drops out, as on v1.0.
 - **Second SD05** on the USB supply, against spikes when plugging in.
 - **Test points:** 24 V, converter output, 3.3 V and GND.
+- **R16, 0 Ω in CAN TX** (added by the sanity check): fitted, so the firmware can still acknowledge frames. Remove it, and the transceiver's TXD pull-up keeps the bus recessive: the node can never send. Worth doing if the ACK test in `plan.md` shows that other controllers acknowledge the boiler's frames.
 
-## Placement notes
+## Placement
 
-The project has an empty board, `PCB1`, linked to the schematic. Start by importing the schematic into it.
+The board is 66 × 53 mm, seen from above with the D-Sub at the bottom. Free space doesn't help here: the board makes well under 1 W of heat, and the radio is about 20 mm from the converter. Positions are in mm from the bottom left corner.
 
-- **Not in the schematic:** mounting holes. Add them on the board.
-- **Outline:** still open, and so is which edge each plug goes on (D-Sub, USB-C, RJ11). Propose both to the user.
-- **D-Sub footprint:** checked, it's numbered for a socket (pin 1 top right, seen from the front).
-- **Converter (U2):** C5 and C4 right at VIN and GND, short SW trace, C6 close by. R3 and R4 next to the FB pin, away from L1.
-- **Protection parts next to their plug:** F1, D1 and D2 at the D-Sub, U3, D3 and C8 at the USB-C, D4 at the RJ11.
-- **Next to the ESP32:** C12 to C14, and the 22 Ω resistors R7 and R8.
-- **Regulators (U5, U8):** capacitors right at the pins, and copper around them for the heat.
-- **Radio:** short trace from U7 to J4, 14 mil wide (50 Ω on the JLC04161H-7628 stackup), away from the converter.
-- **USB-C pads:** 0.3–0.5 mm longer towards the outside, so they're easier to solder.
-- **Diode direction:** the cathode is pad 1 on D1 (SMAJ33A) and pad 2 on D3 and D4 (SD05). Check that the silkscreen shows it.
-- **Not fitted:** R1 and J3.
+- **Edges:** D-Sub and RJ11 at the bottom, so both cables leave the case on one side; they set the width. USB-C on the left.
+- **Groups:** converter and CAN at the bottom left, the ESP32 above them. Power switch and 3.3 V regulator below the ESP32's right half. Radio at the right, with BOOT, LED and antenna socket below it, the debug pins above it.
+- **For the case:**
+  - M3 holes at (4, 4), (62, 4), (4, 49) and (62, 49), each with 7 mm kept free.
+  - BOOT at (48.0, 23.4), its top 1.5 mm above the board. LED at (54.2, 26.6).
+  - J6 (RS-485, not fitted) along the top edge, pins at x = 46.7 to 56.9, y = 50.6. Leave room there for a later adapter or its cable, and a way out for the pump's cable.
+  - J7 (RS-232, not fitted) at the top left, pins at x = 9.7 to 17.3, y = 50.9. The same applies there.
+  - The plugs' centres: D-Sub x = 23.5, RJ11 x = 49.7, USB-C y = 34.
+  - They stick out past the edge: D-Sub 6.5 mm, RJ11 2.5 mm, USB-C 0.9 mm (the last two as on v1.0).
+  - Tighten the D-Sub's hex screws with nuts, and let the case hold its flange, so cable forces don't reach the solder joints.
+  - Closed, against wood-ash dust.
+  - The parts are rated for 85 °C around them: check once at full fire that the spot behind the boiler stays well below, say under 60 °C.
+  - EasyEDA has no 3D model of the WROOM: add its height by hand.
+- **Capacitors at their pins:** C15 (EN) sits about 3 mm from the EN pin, against random resets. C10 sits right at U5's input.
+- **USB-C:** at least 2 mm free between its pads and the next parts, for the soldering iron.
+- **WROOM ground pad:** a via (0.4 mm hole) in each of its 9 small pads, and a 3.6 mm bare copper square below them on the bottom. Heat the square and feed solder there with flux: it runs up through the vias. It heats slowly, because the ground plane takes the heat.
+- **Checked:** the editor's netlist still matches the plan (40 nets), and its design check reported only the missing traces.
+- **Design rules:** set from JLCPCB's limits for 4 layers, with some reserve: traces and gaps at least 0.15 mm (default 0.2), vias 0.3 / 0.6 mm, 0.5 mm from copper to the board edge, 0.28 mm from holes to copper.
+- **Changed footprints,** only inside `PCB1` (`fix_footprints.py`): USB-C pads 0.4 mm longer, test points 1.5 mm instead of 0.5 mm. After importing the schematic again, check that they're still there.
+- **No room for the ESP32-C6-WROOM-1 (built-in antenna):** the user has enough WROOM-1U modules, and DigiKey sells them too.
+
+## Routing (2026-12-20, again 2026-12-21)
+
+The critical parts are routed by hand (in `manual.py`), the rest by EasyEDA's autorouter around them. The design check finds no errors and no missing connections, and the netlist still matches the plan (45 nets).
+
+- **Layers:** traces on top and bottom; inner 2 has only three short traces. Inner 1 is a solid GND plane without traces. Top, inner 2 and bottom are filled with GND too.
+- **Widths:** 24 V, SW and 5 V 0.5–0.8 mm, narrowed to 0.25 mm only right at the 0.5 mm pins of U4 and U5. 3V3 0.4 mm, CAN 0.25 mm, other signals 0.2 mm. At least 0.2 mm between copper of different nets.
+- **Protection parts sit in the path** (plug, then diode, then chip): 24 V runs D-Sub, F1, TP1, D1, C4, C5, U2. CAN runs D-Sub, D2, U1. USB runs through U3's pins to R7/R8, 1-Wire through D4 to R14.
+- **Converter (U2), as in TI's layout example:** short SW trace (0.6–0.8 mm). GND vias right at C5, C4 and C7, and one under U2 for its GND pin: the GND plane closes the input loop. The feedback runs from C7 on the bottom layer, below the GND plane, to R2. The 5 V power path to U4 has its own via, apart from the feedback.
+- **CAN:** CAN-H goes around the right side of D-Sub pin 2, so both CAN traces reach D2 and U1 without crossing. D2's GND via sits under its body. CAN-L reaches R1 on the bottom, straight from the D-Sub pin.
+- **Under U6 and U7:** no traces on the top layer (keep-out areas). The USB-C body has none on any layer.
+- **LoRa's SPI traces** cross between U6 and U7 with short hops to the bottom.
+- **Antenna trace** from U7 to J4: straight, about 1.5 mm between the pads, 14 mil wide (50 Ω on the JLC04161H-7628 stackup), with GND all around.
+- **Vias:** 174, all 0.3 / 0.6 mm. 117 are GND: at the GND pads, plus stitching vias about every 5 mm, which tie the outer GND areas to the plane. None sit in a pad, except the 9 in U6's ground pad.
+- **Thermal reliefs (spokes, 0.25 mm)** on every GND pad in a GND area, through-hole pins included (D-Sub pin 3, RJ11, USB-C shell, J3, J6, J7). Otherwise the copper takes the iron's heat and the joints come out cold.
+- **Regulators (U5, U8):** GND copper around them for the heat.
+- **Labels** placed again, clear of the vias. Only C5, C8, C12, R9 and SW2 print over one: there was no other spot next to their part.
+- **Not fitted:** R1, J3, J6 and J7, routed anyway.
+
+For the order:
+
+- **Vias tented** (covered by solder mask): vias sit about 0.5 mm from the USB-C pads, and solder must not run into them.
+- **Stackup:** the editor still has its default layer thicknesses. They don't go into the Gerber files, but choose JLC04161H-7628 ("Specify Stackup") when ordering: the antenna trace's width assumes it. JLCPCB's pages name no surcharge for it (checked 2026-12-20), and their "no requirement" 4-layer stackup lists the same layers. Confirm in the quote.
+
+The autorouter doesn't see through-hole pins or mounting holes, and puts vias into large SMD pads. So `reroute.sh` routes those spots by hand and deletes such vias (`padvias.py`), and the design check must pass after every run.
+
+## RS-485 and RS-232 headers (2026-12-21)
+
+The heating pump next to the boiler (Grundfos MAGNA3, the model before the one with Bluetooth) can be read over Modbus RTU with its CIM 200 module. The module costs about 300 €, so it waits. J6 keeps the option open without another board.
+
+- **J6:** 5 holes, not fitted, right above J3. Pins 1–4 line up with J3's: 3V3, GND, TX (IO2), RX (IO3), then DE (IO0). One row of pin names below J3 serves both headers. On the silkscreen: "J6 RS485" and "DEBUG … J3".
+- **Pins:** IO2 and IO3 sit right next to J6. IO0 for DE: not a strapping pin, and the board has no 32 kHz crystal on it.
+- **J3 moved** down 0.4 mm (to y = 47.6) to make room.
+- **Routing, by hand in `manual.py`:** TX on top between the two headers (TXD0 runs there too), RX on the bottom between them, and 3V3 from J3.1 on inner 2. The autorouter had run RX diagonally between J3's pins, which it doesn't see. DE is autorouted: under U6 on the bottom, then on top along the board's top edge.
+- **The adapter, later:** a 3.3 V RS-485 transceiver with a failsafe receiver, a surge diode on A and B (e.g. SM712), 120 Ω on a solder jumper, a screw terminal for A, B and GND, and a pull-down on DE (10 kΩ or less), so the transceiver listens while the ESP32 boots. Many ready-made modules use the 5 V MAX485: only a 3.3 V one fits.
+- **Firmware, later:** a Modbus RTU master that sets DE around each request, and the pins in `boards.toml`. The register list is in Grundfos's CIM 200 Modbus "functional profile".
+- **J7 (RS-232):** 4 holes, not fitted, at the top left above C12, in J3's order: 3V3, GND, TX (IO5), RX (IO4). On the silkscreen: "J7 RS232" to its right; no room for pin names. The board title shrank to 1.0 mm and moved right to make room.
+- **Why IO4 and IO5:** the C6 has two normal UARTs and a low-power one, whose pins are fixed on IO4 and IO5. So J6 and J7 both work even if the log keeps a normal UART for J3. They are strapping pins, but only for the SDIO slave mode, which this board never uses, so an adapter on them doesn't disturb booting.
+- **J7's routing, by hand:** 3V3 from C12 on top between C12's pads and J7's; TX and RX through a via each right next to U6, then on the bottom up to J7. J7's outline comes 0.7 mm close to the board edge (its pads 1.3 mm): `layout.py` allows that for J7 only, since C12 below leaves no more room.
+- **The RS-232 adapter, later:** a MAX3232 board running from 3.3 V (its charge pump makes the RS-232 voltages). RS-232 needs no direction pin. Never on the SensoStar (see `next-board.md`).
+
+## Sanity check (2026-12-20)
+
+Checked against the datasheets of the LMR51610, TCAN3413, LM66200, ESP32-C6 and WROOM-1U, with long-term reliability in mind. No circuit errors.
+
+- **Converter:** the X version switches at 400 kHz. 33 µH, 22 µF / 25 V and 118 k / 22.1 k are TI's values for 5 V at that frequency. VREF is 0.8 V ±1.5 %, so 5.07 V, and at most about 5.3 V with tolerances and light load: under the 5.5 V of the LM66200 and RT9080. EN may be tied to VIN, VIN takes up to 70 V, and a short makes it pause 150 ms and retry.
+- **CAN:** TXD and STB have built-in pull-ups, STB low means normal mode. So the bus stays quiet while the ESP32 boots, and a TXD stuck low frees the bus after 1.2–4 ms. Unpowered, the bus pins draw nothing.
+- **Plugging in while the boiler runs:** if the 24 V pin touches before GND, D2 still doesn't conduct, because it's a 24 V part.
+- **LM66200:** ON has no internal pull, so it must be tied (it is, to GND = on). ST is open drain and may stay open.
+- **ESP32:** EN 10 kΩ + 1 µF is Espressif's recommendation. IO8 floats by default, so R10 is needed. IO15 is only read with an eFuse burnt, so the LED's pull-down is harmless.
+- **Current:** Wi-Fi sends at up to 382 mA and LoRa at about 120 mA: together about 0.5 A of U5's 0.6 A, and only in debug mode (Espressif asks for at least 0.5 A). At 24 V that's 0.13 A at most, normally about 15 mA.
+- **Failures stay safe:** a short on the 24 V side (cracked capacitor, dead diode or converter) trips F1, so the boiler's supply is never overloaded.
+- **Changed:** C10 moved next to U5's input, C15 and C13 swapped, R16 added (see "Schematic"), routing notes added (now built, see "Routing"). R16 sits between C2 and the WROOM; U1's TXD is now the net CAN_TXD.
 
 ## Decided
 
@@ -67,14 +135,15 @@ The project has an empty board, `PCB1`, linked to the schematic. Start by import
 - **Always on, never a battery.** So no charger, battery connector or voltage divider.
 - **Place:** in a 3D-printed case at the back of the boiler, on the existing D-Sub 9 cable. The board size is free.
 - **CAN and power:** D-Sub 9 socket on the board edge. A buck converter makes 5 V from the cable's supply; USB works too, and the LM66200 picks one.
-- **CAN transceiver:** a 3.3 V type. Footprint for a 120 Ω termination, not fitted: the bus is already terminated. Wire its TX to the ESP32 too, although the node only listens: if no other controller acknowledges the boiler's frames, the node has to, and then that's only a firmware change.
+- **CAN transceiver:** a 3.3 V type. Footprint for a 120 Ω termination, not fitted: the bus is already terminated. Wire its TX to the ESP32 too, although the node only listens: if no other controller acknowledges the boiler's frames, the node has to, and then that's only a firmware change. R16 in that line can cut it later.
 - **Antenna:** inside the case, on the IPEX socket.
+- **RS-485 header J6,** holes only: to read the Grundfos MAGNA3 next to the boiler over Modbus RTU later. **RS-232 header J7,** holes only, for a later RS-232 device (see "RS-485 and RS-232 headers").
 - **Debug mode over Wi-Fi** (step 10 in `plan.md`): a small 2.4 GHz antenna on the WROOM-1U's own socket, and a 22 µF capacitor next to the ESP32 for Wi-Fi's current peaks.
 - **Case:** no buttons or light guides. BOOT sits under a 3 mm hole in the lid, to press with a pen. The LED sits under a spot where the lid is only about 0.6 mm thick, so it shines through. RESET stays inside: unplugging the cable restarts the node too.
 - **Sensor port:** RJ11 jack, with v1.0's pinout so the daisy-chain boards fit, but 3.3 V instead of 5 V, and 100 Ω plus an ESD diode on data.
 - **Regulators:** RT9080 for the main 3.3 V, a second one for the switched sensor supply.
 - **LED:** WS2812B-2020-V6.
-- **Buttons (BOOT and RESET):** Omron B3F-1000, 6 × 6 mm, instead of v1.0's tiny flimsy ones. Its legs go through the board, so it can't tear off.
+- **Buttons (BOOT and RESET):** XKB TS-1187A, 5.1 × 5.1 mm and 1.5 mm tall, soldered on the surface with four legs. v1.0's were tiny and flimsy, and the 6 × 6 mm Omron B3F (first choice) looked too big on the board. Its pins 1–2 and 3–4 are joined inside: the circuit uses pins 1 and 4, which sit on opposite corners.
 - **PCB:** 4 layers, 0805 resistors and capacitors, parts on one side.
 
 ## Parts
@@ -98,17 +167,19 @@ The project has an empty board, `PCB1`, linked to the schematic. Start by import
 | Power switch LM66200DRLR | C3235556 | SOT-583 | 37,355 | 5 |
 | 3.3 V regulator RT9080-33GJ5 (2 per board) | C841192 | TSOT-23-5 | 4,310 | 5 |
 | LED WS2812B-2020-V6 | C52917434 | 2 × 2 mm | 929,870 | 5 |
-| Button Omron B3F-1000 (2 per board) | C93157 | through hole | 9,815 | 5 |
+| Button XKB TS-1187A-B-A-B (2 per board), JLCPCB Basic part | C318884 | 5.1 × 5.1 mm | 1,293,540 | 20 |
 | 2.4 GHz antenna with IPEX plug (KH-FPC2.4G-1.13IPEX-240), sticks into the case | C4943394 | 46 × 7 mm | 115 | 1 |
 | USB ESD protection USBLC6-2SC6 | C7519 | SOT-23-6 | 36,885 | 5 |
 | ESD diode SD05 (1-Wire and USB supply) | C502527 | SOD-323 | 701,780 | 20 |
 | Capacitor 100 nF, 100 V (2 per board) | C28233 | 0805 | 1,078,490 | 10 |
 | 10 kΩ (3 per board) | C17414 | 0805 | 25,641,900 | 100 |
+| 0 Ω (R16), JLCPCB Basic part | C17477 | 0805 | 2,688,100 | 100 |
 | 100 Ω, 22 Ω (2 per board) | C17408, C17561 | 0805 | over 400,000 each | 100 |
 
+- **Cost (LCSC prices on 2026-12-20, before shipping and VAT):** the smallest packs of the parts above come to about $11.30 without the LM66200, which is $1.90 for 5. One spare each of the four parts sold singly (converter, transceiver, D-Sub, 2.4 GHz antenna) adds $2.80. The 2.4 GHz antenna is scarce: 115 in stock.
 - **Check the leftovers:** per board 3 × 100 kΩ, 1 × 18 kΩ, 1 × 2.2 kΩ, 2 × 5.1 kΩ, 6 × 100 nF, 5 × 1 µF, 3 × 10 µF, 1 × 22 µF (0805).
 - **Scarce leftovers:** LCSC has no ESP32-C6-WROOM-1U at all, and only 76 of the SX1276 module (C718834, about $8). Other leftovers are in stock there (RJ11 jack C189737: 860).
-- **If the WROOM-1U runs out:** buy it elsewhere, or use the ESP32-C6-WROOM-1-N4 (C6034714, 452 in stock, the N8 is sold out). It has the same pads and is 6 mm longer (built-in antenna), so leave room for it.
+- **If the WROOM-1U runs out:** buy it elsewhere (DigiKey has the N4 and N8). The WROOM-1 with built-in antenna no longer fits the board.
 
 ## Measured (2026-12-20)
 

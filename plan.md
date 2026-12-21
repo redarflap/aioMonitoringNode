@@ -35,6 +35,10 @@ The live log stays on USB for now: it's compressed (`defmt`), so a phone browser
 
 **Check:** a phone updates a node, and the node then sends as before. A broken upload doesn't stop it.
 
+## Later: the heating pump over Modbus RTU
+
+Read the Grundfos MAGNA3 next to the boiler (flow, head, power, energy, temperature, alarms) from the Pyromat node. Waits for its CIM 200 module (about 300 €). The board side is ready: holes for an RS-485 adapter (J6 in `docs/pyromat-board.md`, which also lists what the adapter needs). Then: the adapter, a small Modbus RTU master, and the register list from Grundfos's CIM 200 functional profile.
+
 ## Open hardware checks
 
 Built and committed, but not yet tried on a board. Delete each line once it passes.
