@@ -1,0 +1,139 @@
+# Temp-station board
+
+A new battery board for a temp-station node: 3 1-Wire buses with DS18B20s, deep sleep, one 18650 cell. Ordered at JLCPCB and soldered by hand, like the Pyromat board. General part choices and the fixes from v1.0 are in `next-board.md`; this board reuses most of the Pyromat board (`pyromat-board.md`).
+
+## Status (2026-12-21)
+
+Planned, and the parts are chosen (see "Parts"). The user answered the open questions and approved the proposals on 2026-12-21. Next: the schematic, once the user says go. Nothing is drawn yet.
+
+- **Tool and scripts:** EasyEDA Pro with its command line client, as for the Pyromat board. Reuse the scripts in `Documents\EasyEDA-Pro\Pyromat Node scripts`.
+- **Where to work:** a new local project `Documents\EasyEDA-Pro\projects\Temp Node`. Back up `Documents\EasyEDA-Pro` before the first write.
+- **Old drafts:** `TempNodeC6` and `ESP32-C6` have a charger but no battery protection, and USB can't power the board (see `next-board.md`). Don't copy them.
+- **LCSC stock and prices:** LCSC's product pages don't show them to a plain download, and EasyEDA's library has none. `https://wmsc.lcsc.com/ftps/wm/product/detail?productCode=<C number>` returns them as JSON (`stockNumber`, `minBuyNumber`, `productPriceList`).
+
+Steps, each reviewed by the user before the next:
+
+1. Open questions and parts: done.
+2. Schematic.
+3. Placement and board outline, then the 3D-printed case.
+4. Routing, design check, Gerber files and order list.
+5. Order the minimum quantity, and fully test one board before soldering the rest. Test charging and the battery protection first, without the ESP32.
+6. Firmware (see "Firmware needed").
+
+## Decided
+
+- **Job:** 3 1-Wire buses, 2 DS18B20s each for now. All sensors within 1.5 m of the board.
+- **Power:** one 18650 Li-ion cell, charged over USB-C. With USB plugged in, the board runs from USB and the cell charges. Unplugged, it runs from the cell. The LM66200 switches by itself, picking the higher of the two.
+- **Deep sleep:** the coprocessor (LP core) polls the sensors, the main core wakes only to send. So the 3 buses must be on LP pins (IO0–7).
+- **Indoors:** the cell may only charge above 0 °C, and the charger has no temperature sensor.
+- **Cell holder under the board:** a through-hole holder on the bottom side, under the electronics (MYOUNG BH-18650-A6AJ012, 77 × 20.7 × 14.9 mm). So the board is about 80 mm long; the placement decides the width, probably 30–40 mm, with the 3 RJ11 jacks along one long edge.
+  - Flame-retardant plastic (PA46, UL94 V-0), metal contacts at both ends, and plastic pegs that locate it in holes in the board.
+  - Its two contact pins come through to the top and are soldered there: keep those spots free of parts.
+  - It covers the bare square under the WROOM's ground pad, so solder the WROOM and test the board first, and the holder last.
+  - The other through-hole parts (RJ11 jacks, J3, J6, J7) go outside the holder's area. Their leads would stick out underneath, and the holder wouldn't sit flat.
+- **Battery protection:** a DW01A and a dual MOSFET (FS8205A) in the cell's minus line, as on every TP4056 module. So any 18650 works, flat-top or protected. It cuts the cell off at about 2.4 V and on a short, and draws 1.5–3 µA. 2.4 V is only the last resort: the firmware should warn long before.
+- **Reverse polarity:** a P-MOSFET (AO3401A) in the cell's plus line. A cell put in the wrong way round then switches nothing on, instead of destroying the chips.
+- **Charger: MCP73831,** SOT-23-5. 2.7 kΩ on PROG sets 370 mA, so a 3000 mAh cell charges in about 9 hours. With USB unplugged it draws 0.15 µA (typical) from the cell.
+  - At the start of a charge it turns up to about 0.6 W into heat, and slows down by itself if it gets too hot. Place it away from the cell, outside the holder's area.
+- **Charge LED:** a green LED from USB's 5 V through 1 kΩ into the charger's status pin. It's on while charging, off when the cell is full, and never draws from the cell.
+- **Battery measurement:** 2 × 1 MΩ divider with 100 nF to IO0 (`divider = 2.0`). It draws about 2 µA, under 1 % of the cell per year: not worth switching off.
+- **Sensor supply off by default:** the second RT9080's EN on IO1, with 100 kΩ to GND. The coprocessor switches it on for each poll and off afterwards.
+  - The 1-Wire pull-ups (2.2 kΩ, left over, as on the Pyromat board) go to this supply too, so nothing powers the sensors through the data line.
+  - It saves about 0.75 µA per sensor (4.5 µA for 6), about a third of the board's idle current, and resets a hung sensor.
+  - A pull-up on EN would waste 33 µA whenever the supply is off, so it's a pull-down here. Unlike on the Pyromat board, the sensors then only work once the firmware switches the supply.
+- **Sensor plugs:** one RJ11 jack per bus (3 jacks, about 42 mm of board edge), with v1.0's pinout but 3.3 V, as on the Pyromat board. Each bus gets a `DS18B20 Daisy-Chain` board for its 2 sensors, and the sensors get RJ11 plugs.
+  - The daisy-chain board was designed but never built: check it before ordering it with this board (3 needed).
+  - A crossed RJ11 cable puts 3.3 V on the data line (see `next-board.md`). At 3.3 V the pin then sees no more than its own supply, unlike v1.0's 5 V, and the 100 Ω limits the current when it pulls low.
+- **J6 and J7:** holes for a later RS-485 or RS-232 adapter, not fitted, with the same pin order as on the Pyromat board. They keep the board flexible (user's choice). Two changes for the battery:
+  - Their 3.3 V comes from the switched sensor supply, so an adapter draws nothing from the cell while it's off. A MAX3232 alone takes up to 1 mA, over 60 times the board's idle current.
+  - When that supply is off, the firmware must not drive TX or DE high: the pin would power the adapter through its inputs.
+
+## Pins
+
+| ESP32-C6 pin | Use |
+|---|---|
+| IO0 | battery voltage (ADC) |
+| IO1 | sensor supply: high = on |
+| IO2, IO3, IO6 | 1-Wire buses 1–3 |
+| IO4, IO5 | RS-232 RX, TX (J7), as on the Pyromat board |
+| IO7 | RS-485 DE (J6) |
+| IO8 | 10 kΩ pull-up, otherwise unused |
+| IO9 | BOOT button |
+| IO10, IO11 | RS-485 TX, RX (J6) |
+| IO12, IO13 | USB D−, D+ |
+| IO15 | LED |
+| IO16, IO17 | debug pins TX, RX |
+| IO18, 19, 20, 21, 22, 23 | LoRa MISO, MOSI, SCK, CS, RST, DIO0 |
+
+No pin stays free. Why this order:
+
+- The coprocessor reaches only IO0–7. It needs the 3 buses and the sensor supply. The battery needs an ADC pin (IO0–6).
+- J7 keeps IO4 and IO5, the fixed pins of the low-power UART. So J6 and J7 work at the same time, with the log on J3. And the coprocessor could even read a serial device on J7 in deep sleep.
+- J6 uses the second normal UART, which can sit on any pin: IO10 and IO11. DE takes IO7, the last free pin.
+
+## Same as the Pyromat board
+
+- ESP32-C6-WROOM-1U and the SX1276 module (both left over), LoRa pins as on the Pyromat board, DIO0 on IO23.
+- RT9080 for the main 3.3 V, and a second one for the switched sensor supply.
+- LM66200 for the supply.
+- USB-C with USBLC6-2SC6, an SD05 on the USB supply, and 22 Ω in D+ and D−.
+- LED WS2812B-2020-V6, buttons XKB TS-1187A (BOOT and RESET), debug pins J3.
+- 868 MHz antenna on the IPEX socket, inside the case. A 2.4 GHz antenna fits on the WROOM-1U's own socket, for the debug mode over Wi-Fi (step 10 in `plan.md`), with a 22 µF capacitor next to the ESP32.
+- 100 Ω and an SD05 ESD diode on each 1-Wire data line.
+- 4 layers, 0805 resistors and capacitors, parts on one side (here: all but the cell holder).
+
+Left out: the buck converter, CAN and the D-Sub.
+
+## Parts
+
+**New for this board,** at LCSC (JLCPCB's parts supplier), stock and smallest pack checked on 2026-12-21. Check again before ordering.
+
+| Part | LCSC | Package | Stock | Pack | Price |
+|---|---|---|---|---|---|
+| Charger MCP73831T-2ACI/OT | C424093 | SOT-23-5 | 15,034 | 1 | $0.77 |
+| Battery protection DW01A (PUOLOP) | C351410 | SOT-23-6 | 42,500 | 20 | $0.03 |
+| Dual MOSFET FS8205A (FUXINSEMI) | C908265 | SOT-23-6 | 46,630 | 10 | $0.07 |
+| P-MOSFET AO3401A, JLCPCB Basic part | C15127 | SOT-23 | 1,173,150 | 5 | $0.08 |
+| 18650 holder MYOUNG BH-18650-A6AJ012 | C19184084 | through hole | 1,945 | 1 | $1.35 |
+| 1 MΩ (2 per board), JLCPCB Basic part | C17514 | 0805 | 741,400 | 100 | under $0.01 |
+
+- **Cost:** the smallest packs come to about $4 per first board. Each more board adds a holder ($1.35) and a charger ($0.77).
+- **FS8205A:** several different parts are sold under that name, with different pinouts. Take the pinout from the datasheet of exactly C908265, not from a TP4056 module.
+- **From the Pyromat board's order:** LM66200, RT9080 (2 per board), WS2812B-2020-V6, TS-1187A (2), USBLC6-2SC6, SD05 (4: 3 for 1-Wire, 1 for USB), 22 Ω (2), 100 Ω (4: 3 for 1-Wire, 1 for the DW01A), 10 kΩ and 22 µF. Ordered together, add this board's counts to the packs.
+- **Left over** (from v1.0 or bought before): ESP32-C6-WROOM-1U, SX1276 modules, 868 MHz and 2.4 GHz antennas, USB-C, plenty of RJ11 jacks (C189737, the same as on the daisy-chain board), green LED LTST-C193KGKT-5A (0603), and the resistors and capacitors below.
+- **Check the leftovers,** per board: 3 × 2.2 kΩ, 1 × 2.7 kΩ, 2 × 1 kΩ (charge LED, DW01A), 2 × 5.1 kΩ (USB-C), 100 kΩ (sensor supply EN, LED data), 100 nF, 1 µF and 10 µF (charger, regulators).
+- **Other 18650 holders at LCSC:** BH-18650-A1AJ006 (C5290175, $0.70, 1,258 in stock) is cheaper, with a coil spring, but 18.2 mm tall and of PP, which isn't flame-retardant. BH-18650-B1BA002 (C2988620) is SMD only.
+
+## Circuit notes for the schematic
+
+Worked out while choosing the parts. Check each against its datasheet while drawing.
+
+- **Cell plus:** holder + → AO3401A drain. Its source is the net VBAT: charger VBAT, LM66200 VIN2, the top of the divider, and the DW01A's VCC (through 100 Ω, with 100 nF to the cell minus). The AO3401A's gate goes to the holder's minus contact.
+  - A cell the right way round turns it on (gate 3–4.2 V below the source), and the charging current flows back through it too.
+  - A cell the wrong way round keeps it off, and its body diode blocks. The board's only path to the cell plus is through it, so no current flows anywhere.
+- **Cell minus:** holder − → FS8205A (two N-MOSFETs with a common drain) → board GND. DW01A: GND at the holder's minus, OD to the discharge MOSFET's gate, OC to the charge MOSFET's gate, CS through 1 kΩ to board GND. Take the FS8205A's pins from C908265's own datasheet.
+- **GND:** the charger, USB and everything else use board GND, after the protection. So the DW01A can also stop charging.
+- **Charger:** VDD from USB's 5 V (after the SD05), 10 µF at its input and at VBAT (the datasheet asks for at least 4.7 µF), PROG 2.7 kΩ to GND. The LED: anode through 1 kΩ to USB's 5 V, cathode to STAT.
+- **LM66200:** VIN1 = USB's 5 V, VIN2 = VBAT, ON to GND (on), ST open, as on the Pyromat board. Its output feeds both RT9080s.
+- **Switched supply:** feeds the 3 RJ11 jacks, the 3 pull-ups, and pin 1 of J6 and J7.
+
+## Battery life, rough
+
+- **The board idles at about 15 µA:** ESP32-C6 in deep sleep about 7 µA, main RT9080 2 µA, divider 2 µA, battery protection 1.5–3 µA, LM66200 1.3 µA, the rest under 1 µA. That's about 130 mAh per year, under 5 % of a 3000 mAh cell.
+- **The firmware decides the rest:**
+  - Each poll converts on all 6 sensors for 750 ms at about 1 mA each. Every 2 minutes, that's about 38 µA on average, more than the whole board's idle current.
+  - Each packet costs a wake of the main core and the radio. Every 10 minutes on average, that's about 30–40 µA.
+- So roughly 2 years per charge, with the legacy feather-s3's poll interval (120 s), and counting the cell's own loss of a few % per month.
+
+## Firmware needed
+
+- A `boards.toml` entry, and a temp-station node in `nodes.toml` (`power = "deep-sleep"`, `ds18b20` with `max_per_bus = 2`, `battery`).
+- **Switched sensor supply:** a pin in `boards.toml`, passed to the coprocessor in the `lp-shared` block. The main core switches it on for the search at cold boot, the coprocessor for each poll; a few ms after switching on, the sensors are ready.
+
+## Test the first board (later, under "Open hardware checks")
+
+- Charging: the LED goes off when the cell is full, at about 4.2 V.
+- Unplug USB while the node sends: it keeps running without a reset.
+- The battery protection cuts off a nearly empty cell (with a lab supply instead of a cell).
+- A cell put in the wrong way round: nothing happens, and the board works afterwards.
+- The sleep current, measured at the cell: about 15 µA between polls.

@@ -22,6 +22,12 @@ A custom ESP32-C6 board to replace the S3 one in `pyromat-gateway`. Status, deci
 
 **Check:** the new board sends the same values as the old one.
 
+## 9b. New temp-station board
+
+A custom ESP32-C6 battery board for a deep-sleep temp station: 3 1-Wire buses, one 18650 cell, charged over USB. Status, decisions and open questions: `docs/temp-station-board.md`. It needs one firmware change: the coprocessor switches the sensor supply for each poll.
+
+**Check:** the node sends all 6 temperatures and its battery voltage, from the cell and from USB.
+
 ## 10. Debug mode over Wi-Fi
 
 Troubleshoot and update a node from a phone or laptop browser. How it behaves: "Debug mode" in `ARCHITECTURE.md`. In this order:

@@ -148,7 +148,7 @@ Checked against the datasheets of the LMR51610, TCAN3413, LM66200, ESP32-C6 and 
 
 ## Parts
 
-**Left over from v1.0:** ESP32-C6-WROOM-1U, SX1276 module, USB-C, RJ11 jacks, resistors and capacitors, 868 MHz antennas. Plenty of IPEX sockets, but only one LM66200: enough for the first board.
+**Left over** (from v1.0 or bought before): ESP32-C6-WROOM-1U, SX1276 modules, USB-C, plenty of RJ11 jacks, resistors and capacitors, 868 MHz and 2.4 GHz antennas. Plenty of IPEX sockets, but only one LM66200: enough for the first board.
 
 **To order at LCSC** (JLCPCB's parts supplier), stock and smallest pack checked on 2026-12-20. Check again before ordering.
 
@@ -168,7 +168,6 @@ Checked against the datasheets of the LMR51610, TCAN3413, LM66200, ESP32-C6 and 
 | 3.3 V regulator RT9080-33GJ5 (2 per board) | C841192 | TSOT-23-5 | 4,310 | 5 |
 | LED WS2812B-2020-V6 | C52917434 | 2 × 2 mm | 929,870 | 5 |
 | Button XKB TS-1187A-B-A-B (2 per board), JLCPCB Basic part | C318884 | 5.1 × 5.1 mm | 1,293,540 | 20 |
-| 2.4 GHz antenna with IPEX plug (KH-FPC2.4G-1.13IPEX-240), sticks into the case | C4943394 | 46 × 7 mm | 115 | 1 |
 | USB ESD protection USBLC6-2SC6 | C7519 | SOT-23-6 | 36,885 | 5 |
 | ESD diode SD05 (1-Wire and USB supply) | C502527 | SOD-323 | 701,780 | 20 |
 | Capacitor 100 nF, 100 V (2 per board) | C28233 | 0805 | 1,078,490 | 10 |
@@ -176,7 +175,7 @@ Checked against the datasheets of the LMR51610, TCAN3413, LM66200, ESP32-C6 and 
 | 0 Ω (R16), JLCPCB Basic part | C17477 | 0805 | 2,688,100 | 100 |
 | 100 Ω, 22 Ω (2 per board) | C17408, C17561 | 0805 | over 400,000 each | 100 |
 
-- **Cost (LCSC prices on 2026-12-20, before shipping and VAT):** the smallest packs of the parts above come to about $11.30 without the LM66200, which is $1.90 for 5. One spare each of the four parts sold singly (converter, transceiver, D-Sub, 2.4 GHz antenna) adds $2.80. The 2.4 GHz antenna is scarce: 115 in stock.
+- **Cost (LCSC prices on 2026-12-20, before shipping and VAT):** the smallest packs of the parts above come to about $10.60 without the LM66200, which is $1.90 for 5. One spare each of the three parts sold singly (converter, transceiver, D-Sub) adds about $2.10. The 2.4 GHz antenna is left over, so it's no longer on the list (it was KH-FPC2.4G-1.13IPEX-240, C4943394, $0.66).
 - **Check the leftovers:** per board 3 × 100 kΩ, 1 × 18 kΩ, 1 × 2.2 kΩ, 2 × 5.1 kΩ, 6 × 100 nF, 5 × 1 µF, 3 × 10 µF, 1 × 22 µF (0805).
 - **Scarce leftovers:** LCSC has no ESP32-C6-WROOM-1U at all, and only 76 of the SX1276 module (C718834, about $8). Other leftovers are in stock there (RJ11 jack C189737: 860).
 - **If the WROOM-1U runs out:** buy it elsewhere (DigiKey has the N4 and N8). The WROOM-1 with built-in antenna no longer fits the board.
