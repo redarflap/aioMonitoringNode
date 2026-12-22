@@ -2,12 +2,12 @@
 
 A new board for the Pyromat gateway, ordered at JLCPCB and soldered by hand. General part choices and the fixes from v1.0 are in `next-board.md`.
 
-## Status (2026-12-21)
+## Status (2026-12-22)
 
-The schematic is approved, all parts are placed, and the board is routed (2026-12-20, see "Routing"). On 2026-12-21 it got J6 and J7, holes for later RS-485 and RS-232 adapters, and was routed again (see "RS-485 and RS-232 headers"). The user's reviews changed the buttons, the space at USB-C and the WROOM's ground pad, and made the board smaller. A sanity check against the datasheets found no circuit errors; it moved three capacitors, added R16 and added routing notes (see "Sanity check"). Next: the user reviews the routing, then Gerber files and the order list. Nothing is ordered yet.
+The schematic is approved, all parts are placed, and the board is routed (2026-12-20, see "Routing"). On 2026-12-21 it got J6 and J7, holes for later RS-485 and RS-232 adapters, and was routed again (see "RS-485 and RS-232 headers"). The user's reviews changed the buttons, the space at USB-C and the WROOM's ground pad, and made the board smaller. A sanity check against the datasheets found no circuit errors; it moved three capacitors, added R16 and added routing notes (see "Sanity check"). On 2026-12-22 a check of placement and routing found nothing that must change; a second 3.3 V path to the ESP32 and a second ground via at U2 were added. Next: the user reviews the routing, then Gerber files and the order list. Nothing is ordered yet.
 
 - **Tool:** EasyEDA Pro 4.1.128 with its command line client (`easyeda-pro`, guide: https://prodocs.easyeda.com/docs/cli-for-ai.md). Drawing a schematic, placement, autorouting, the rule checks, the netlist export and pictures (also in 3D) work. Gerber export is untested.
-- **Where to work:** the local project `Documents\EasyEDA-Pro\projects\Pyromat Node`, with the editor in half-offline mode. Never in `SensorNodeC6`. Backups: `Documents\EasyEDA-Pro-backup-2026-12-20` (before the first write), `Documents\EasyEDA-Pro\Pyromat Node backup before routing 2026-12-20`, `Documents\EasyEDA-Pro\Pyromat Node backup before RS-485 2026-12-21` and `… before RS-232 2026-12-21` (project and scripts each).
+- **Where to work:** the local project `Documents\EasyEDA-Pro\projects\Pyromat Node`, with the editor in half-offline mode. Never in `SensorNodeC6`. Backups: `Documents\EasyEDA-Pro-backup-2026-12-20` (before the first write), `Documents\EasyEDA-Pro\Pyromat Node backup before routing 2026-12-20`, `Documents\EasyEDA-Pro\Pyromat Node backup before RS-485 2026-12-21` `… before RS-232 2026-12-21` and `… before 3V3 strip 2026-12-22` (project and scripts each).
 - **Scripts:** `Documents\EasyEDA-Pro\Pyromat Node scripts`. `pcb\layout.py` holds all positions. `pcb\open.sh`, `run.sh` and `shut.sh` open the project, write the layout with checks and a picture, and close it. `pcb\reroute.sh` routes the whole board again in the open project: hand routes from `manual.py`, autorouter settings from `route.py`, then via cleanup, pours, labels and the design check.
 - **Pictures:** in the same `pcb` folder: `placement.png` and `placement-3d.png`; `routing-top.png`, `routing-inner1.png`, `routing-inner2.png` and `routing-bottom.png` from the editor; `route-top.png` and `route-bottom.png` drawn by script, with the pads; `j6-top.png`, `j6-bottom.png`, `j7-top.png` and `j7-bottom.png`, close-ups of the headers.
 - **What to reuse:** only `SensorNodeC6` was ever built. USB flashing works, LoRa probably too; 1-Wire is untested. The buck converter of the old Eder and Pyromat designs was never built.
@@ -60,6 +60,7 @@ The board is 66 × 53 mm, seen from above with the D-Sub at the bottom. Free spa
 - **For the case:**
   - M3 holes at (4, 4), (62, 4), (4, 49) and (62, 49), each with 7 mm kept free.
   - BOOT at (48.0, 23.4), its top 1.5 mm above the board. LED at (54.2, 26.6).
+  - No metal washer on the screw at (62, 49): a 3.3 V trace passes 3.4 mm from its centre.
   - J6 (RS-485, not fitted) along the top edge, pins at x = 46.7 to 56.9, y = 50.6. Leave room there for a later adapter or its cable, and a way out for the pump's cable.
   - J7 (RS-232, not fitted) at the top left, pins at x = 9.7 to 17.3, y = 50.9. The same applies there.
   - The plugs' centres: D-Sub x = 23.5, RJ11 x = 49.7, USB-C y = 34.
@@ -76,19 +77,20 @@ The board is 66 × 53 mm, seen from above with the D-Sub at the bottom. Free spa
 - **Changed footprints,** only inside `PCB1` (`fix_footprints.py`): USB-C pads 0.4 mm longer, test points 1.5 mm instead of 0.5 mm. After importing the schematic again, check that they're still there.
 - **No room for the ESP32-C6-WROOM-1 (built-in antenna):** the user has enough WROOM-1U modules, and DigiKey sells them too.
 
-## Routing (2026-12-20, again 2026-12-21)
+## Routing (2026-12-20, again 2026-12-21, additions 2026-12-22)
 
 The critical parts are routed by hand (in `manual.py`), the rest by EasyEDA's autorouter around them. The design check finds no errors and no missing connections, and the netlist still matches the plan (45 nets).
 
-- **Layers:** traces on top and bottom; inner 2 has only three short traces. Inner 1 is a solid GND plane without traces. Top, inner 2 and bottom are filled with GND too.
+- **Layers:** traces on top and bottom; inner 2 has only three short traces and the 3.3 V strip. Inner 1 is a solid GND plane without traces. Top, inner 2 and bottom are filled with GND too.
 - **Widths:** 24 V, SW and 5 V 0.5–0.8 mm, narrowed to 0.25 mm only right at the 0.5 mm pins of U4 and U5. 3V3 0.4 mm, CAN 0.25 mm, other signals 0.2 mm. At least 0.2 mm between copper of different nets.
+- **3.3 V strip on inner 2:** 2 mm wide, from U5 below U6 to C12, C14 and the ESP32, with two vias at each end, so one bad via can't cut the supply. The autorouted path (four single vias in a row, past R10, R9 and C13) stays as a second one.
 - **Protection parts sit in the path** (plug, then diode, then chip): 24 V runs D-Sub, F1, TP1, D1, C4, C5, U2. CAN runs D-Sub, D2, U1. USB runs through U3's pins to R7/R8, 1-Wire through D4 to R14.
-- **Converter (U2), as in TI's layout example:** short SW trace (0.6–0.8 mm). GND vias right at C5, C4 and C7, and one under U2 for its GND pin: the GND plane closes the input loop. The feedback runs from C7 on the bottom layer, below the GND plane, to R2. The 5 V power path to U4 has its own via, apart from the feedback.
+- **Converter (U2), as in TI's layout example:** short SW trace (0.6–0.8 mm). GND vias right at C5, C4 and C7, and two under U2 for its GND pin: the GND plane closes the input loop. The feedback runs from C7 on the bottom layer, below the GND plane, to R2. The 5 V power path to U4 has its own via, apart from the feedback.
 - **CAN:** CAN-H goes around the right side of D-Sub pin 2, so both CAN traces reach D2 and U1 without crossing. D2's GND via sits under its body. CAN-L reaches R1 on the bottom, straight from the D-Sub pin.
 - **Under U6 and U7:** no traces on the top layer (keep-out areas). The USB-C body has none on any layer.
 - **LoRa's SPI traces** cross between U6 and U7 with short hops to the bottom.
 - **Antenna trace** from U7 to J4: straight, about 1.5 mm between the pads, 14 mil wide (50 Ω on the JLC04161H-7628 stackup), with GND all around.
-- **Vias:** 174, all 0.3 / 0.6 mm. 117 are GND: at the GND pads, plus stitching vias about every 5 mm, which tie the outer GND areas to the plane. None sit in a pad, except the 9 in U6's ground pad.
+- **Vias:** 179, all 0.3 / 0.6 mm except the 9 in U6's ground pad (0.4 / 0.7 mm). 118 are GND: at the GND pads, plus stitching vias about every 5 mm, which tie the outer GND areas to the plane. None sit in a pad, except the 9 in U6's ground pad.
 - **Thermal reliefs (spokes, 0.25 mm)** on every GND pad in a GND area, through-hole pins included (D-Sub pin 3, RJ11, USB-C shell, J3, J6, J7). Otherwise the copper takes the iron's heat and the joints come out cold.
 - **Regulators (U5, U8):** GND copper around them for the heat.
 - **Labels** placed again, clear of the vias. Only C5, C8, C12, R9 and SW2 print over one: there was no other spot next to their part.
@@ -96,7 +98,7 @@ The critical parts are routed by hand (in `manual.py`), the rest by EasyEDA's au
 
 For the order:
 
-- **Vias tented** (covered by solder mask): vias sit about 0.5 mm from the USB-C pads, and solder must not run into them.
+- **Vias tented** (covered by solder mask): vias sit about 0.5 mm from the USB-C pads, and solder must not run into them. Not plugged or filled: the solder for U6's ground pad has to flow through its vias.
 - **Stackup:** the editor still has its default layer thicknesses. They don't go into the Gerber files, but choose JLC04161H-7628 ("Specify Stackup") when ordering: the antenna trace's width assumes it. JLCPCB's pages name no surcharge for it (checked 2026-12-20), and their "no requirement" 4-layer stackup lists the same layers. Confirm in the quote.
 
 The autorouter doesn't see through-hole pins or mounting holes, and puts vias into large SMD pads. So `reroute.sh` routes those spots by hand and deletes such vias (`padvias.py`), and the design check must pass after every run.
@@ -128,6 +130,13 @@ Checked against the datasheets of the LMR51610, TCAN3413, LM66200, ESP32-C6 and 
 - **Current:** Wi-Fi sends at up to 382 mA and LoRa at about 120 mA: together about 0.5 A of U5's 0.6 A, and only in debug mode (Espressif asks for at least 0.5 A). At 24 V that's 0.13 A at most, normally about 15 mA.
 - **Failures stay safe:** a short on the 24 V side (cracked capacitor, dead diode or converter) trips F1, so the boiler's supply is never overloaded.
 - **Changed:** C10 moved next to U5's input, C15 and C13 swapped, R16 added (see "Schematic"), routing notes added (now built, see "Routing"). R16 sits between C2 and the WROOM; U1's TXD is now the net CAN_TXD.
+
+## Footprint check (2026-12-22)
+
+The library footprints were compared with the manufacturers' drawings: pad positions, pin order and pin names. No errors found.
+
+- **Same footprint as on the built v1.0:** WROOM, SX1276, USB-C (pads only made longer), RJ11, IPEX, LM66200, SMAJ33A. For the WROOM, USB-C and IPEX, that is the only check.
+- **D3 and D4 (SD05):** the library numbers the pins the other way round than the datasheet (there, pin 1 is the cathode), but the wiring and the printed bar are right. Go by the cathode, not the pin number: it belongs at the bar, on VBUS (D3) and the 1-Wire line (D4). The datasheet's picture shows no mark on the part: if there is none, find the cathode with a multimeter's diode test. Backwards, D3 shorts the USB supply and D4 the 1-Wire line.
 
 ## Decided
 
