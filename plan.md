@@ -7,6 +7,29 @@ What to build next, simplest first. `ARCHITECTURE.md` has the target design.
 - "Decide first" items need the user's answer before any code.
 - For now only the firmware gets developed; all hardware tests come at the end. A step is checked with host tests and builds, and anything that needs a board goes straight to "Open hardware checks" instead of becoming a sub-step.
 
+## 7c. Poll the heat meter less often without flow
+
+Answering costs the meter's battery, and 2-minute values only matter while the house is heating. The circulation pump runs only on demand, so the node decides from the meter's own readings:
+
+| Situation | Poll every |
+|---|---|
+| Water flowing | `min_interval` (120 s) |
+| No flow | `idle_interval` (600 s) |
+| No flow for 2 days | `long_idle_interval` (3600 s) |
+
+- **Water flowing** means: `flow` is above 0, or `volume` went up since the last good poll. The volume catches a short pump run between two slow polls.
+- **A failed poll:** try again after `min_interval`, so a replugged cable recovers quickly. It doesn't restart the 2 days.
+- **After a restart** the 2 days start again.
+- **Accepted downside:** the start of heating can show up to 10 minutes late, or up to an hour after 2 days without flow. Energy and volume stay correct, because the meter counts them itself.
+- **Expected gain, a rough guess** from the battery lives Engelmann gives for its M-Bus module: 11–12 years when always polling every 2 minutes, about 14 with `idle_interval` (if water flows a quarter of the year), perhaps half a year more with `long_idle_interval`.
+- The DS18B20s and the send policy don't change: sensors are still read every `min_interval`, and packets between two slow polls repeat the meter's last values.
+
+Sub-steps, each with a commit:
+
+1. The choice of the next interval as a plain function in `crates/sensostar`. **Check:** host tests for all three cases, a volume rise with `flow` at 0, a failed poll, missing values, and a restart.
+2. The settings in `nodes.toml`: `sources.heatmeter = { idle_interval = 600, long_idle_interval = 3600 }`. The 2 days stay fixed in the code. The xtask rejects anything but `min_interval ≤ idle_interval ≤ long_idle_interval`. **Check:** xtask tests.
+3. `firmware/node/src/sources/heatmeter.rs` waits for the chosen interval instead of its fixed ticker, and logs when it changes. Update `ARCHITECTURE.md`, and "every 2 minutes" in the hardware checks below. **Check:** it builds; add to the hardware checks that the log shows the change to 10 minutes without flow and back to 2 minutes with it.
+
 ## 8. Reflash the legacy nodes
 
 - First, give every board's flash two firmware slots (a partition table for `espflash`, smallest flash 4 MB). Updates over Wi-Fi (step 10) need them, and changing them later means another USB flash of every node.
@@ -27,6 +50,12 @@ A custom ESP32-C6 board to replace the S3 one in `pyromat-gateway`. Status, deci
 A custom ESP32-C6 battery board for a deep-sleep temp station: 3 1-Wire buses, one 18650 cell, charged over USB. Status, decisions and open questions: `docs/temp-station-board.md`. It needs one firmware change: the coprocessor switches the sensor supply for each poll.
 
 **Check:** the node sends all 6 temperatures and its battery voltage, from the cell and from USB.
+
+## 9c. New heat meter board
+
+A custom ESP32-C6 board for the `heatmeter` node, inside the meter: external 5 V, which also powers the meter, with the battery as backup. Status, decisions and what to measure: `docs/heatmeter-board.md`. If it gets built, step 7c isn't needed.
+
+**Check:** the node sends the meter's values, and the meter keeps running with the 5 V unplugged.
 
 ## 10. Debug mode over Wi-Fi
 
@@ -56,7 +85,7 @@ Before wiring:
 - The board is an old FeatherS3 (`feather-s3-meter` in `boards.toml`). Compare its GPIO labels with that entry: the pins come from the legacy FeatherS3 projects, not from this board revision (FS3-01).
 - Count the connector's pins from [esphome-sensostar's photo](https://github.com/STB3/esphome-sensostar/blob/main/pictures/Sensostar_internal_connector.png): pin 1 is bottom right, pin 2 bottom left. Its schematics number the connector mirrored.
 - The meter's logic level is about 3 V, not inverted: esphome-sensostar's boards supply the meter with 3.0–3.3 V and connect its UART straight to the ESP through 100 Ω. So no level shifter, and never a MAX3232: its RS-232 levels could damage the meter.
-- As a quick check, measure the idle level of pin 6 (the meter's TX) against pin 2 (GND): about 3 V, at most 3.6 V.
+- The idle level of pin 6 (the meter's TX) is 3.17 V (measured 2026-12-22), but only with the 56 kΩ on pin 10. Without it, the pin stays at 0 V.
 - Keep the meter's own battery plugged in. esphome-sensostar unplugs it only because its board supplies the meter through pin 3, and warns that the meter may stop working for good after a longer time without power.
 
 Wire the connector:
