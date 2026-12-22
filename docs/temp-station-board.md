@@ -2,21 +2,21 @@
 
 A new battery board for a temp-station node: 3 1-Wire buses with DS18B20s, deep sleep, one 18650 cell. Ordered at JLCPCB and soldered by hand, like the Pyromat board. General part choices and the fixes from v1.0 are in `next-board.md`; this board reuses most of the Pyromat board (`pyromat-board.md`).
 
-## Status (2026-12-21)
+## Status (2026-12-22)
 
-The schematic is drawn and checked (2026-12-21, see "Schematic"). Next: the user reviews it, then placement. Nothing is placed or ordered yet.
+The schematic is done, all parts are placed on a 92 × 33 mm board (see "Placement"), and the board is routed (2026-12-21, see "Routing"). On 2026-12-22 a sanity check of parts and schematic found one fault, in the reverse-polarity protection. It's fixed with Q3 and R22, on the board too. A second check, of placement and routing, added C18, C19 and a no-copper area at the cell's minus pin (see "Sanity check"). Next: the user reviews the routing, then Gerber files and the order list. Nothing is ordered yet.
 
-- **Tool and scripts:** EasyEDA Pro with its command line client, as for the Pyromat board. Schematic scripts and pictures: `Documents\EasyEDA-Pro\Temp Node scripts\schematic`. For placement and routing, reuse the Pyromat's `pcb` scripts in `Documents\EasyEDA-Pro\Pyromat Node scripts`.
-- **Where to work:** the local project `Documents\EasyEDA-Pro\projects\Temp Node`. Backup before the first write: `Documents\EasyEDA-Pro-backup-2026-12-21`.
+- **Tool and scripts:** EasyEDA Pro with its command line client, as for the Pyromat board. Scripts and pictures in `Documents\EasyEDA-Pro\Temp Node scripts`: `schematic`, and `pcb` for placement and routing. `pcb\open.sh` opens the project in a hidden window, `run.sh` writes the placement, `reroute.sh` the routing (always after `run.sh`), `shut.sh` closes it.
+- **Where to work:** the local project `Documents\EasyEDA-Pro\projects\Temp Node`. Backups: `Documents\EasyEDA-Pro-backup-2026-12-21` (before the first write), `Documents\EasyEDA-Pro\Temp Node backup before placement 2026-12-21` `… before routing 2026-12-21` `Temp Node backup before reverse-cell fix 2026-12-22` and `Temp Node backup before input caps 2026-12-22` (project and scripts each).
 - **Old drafts:** `TempNodeC6` and `ESP32-C6` have a charger but no battery protection, and USB can't power the board (see `next-board.md`). Don't copy them.
 - **LCSC stock and prices:** LCSC's product pages don't show them to a plain download, and EasyEDA's library has none. `https://wmsc.lcsc.com/ftps/wm/product/detail?productCode=<C number>` returns them as JSON (`stockNumber`, `minBuyNumber`, `productPriceList`).
 
 Steps, each reviewed by the user before the next:
 
 1. Open questions and parts: done.
-2. Schematic: done, waiting for the user's review.
-3. Placement and board outline, then the 3D-printed case.
-4. Routing, design check, Gerber files and order list.
+2. Schematic: done.
+3. Placement and board outline: done. The 3D-printed case comes after it.
+4. Routing and design check: done, waiting for the user's review. Then Gerber files and the order list.
 5. Order the minimum quantity, and fully test one board before soldering the rest. Test charging and the battery protection first, without the ESP32.
 6. Firmware (see "Firmware needed").
 
@@ -26,13 +26,13 @@ Steps, each reviewed by the user before the next:
 - **Power:** one 18650 Li-ion cell, charged over USB-C. With USB plugged in, the board runs from USB and the cell charges. Unplugged, it runs from the cell. The LM66200 switches by itself, picking the higher of the two.
 - **Deep sleep:** the coprocessor (LP core) polls the sensors, the main core wakes only to send. So the 3 buses must be on LP pins (IO0–7).
 - **Indoors:** the cell may only charge above 0 °C, and the charger has no temperature sensor.
-- **Cell holder under the board:** a through-hole holder on the bottom side, under the electronics (MYOUNG BH-18650-A6AJ012, 77 × 20.7 × 14.9 mm). So the board is about 80 mm long; the placement decides the width, probably 30–40 mm, with the 3 RJ11 jacks along one long edge.
+- **Cell holder under the board:** a through-hole holder on the bottom side, under the electronics (MYOUNG BH-18650-A6AJ012, 77 × 20.7 × 14.9 mm). The board is 92 × 33 mm, with the 3 RJ11 jacks and USB-C along one long edge (see "Placement").
   - Flame-retardant plastic (PA46, UL94 V-0), metal contacts at both ends, and plastic pegs that locate it in holes in the board.
   - Its two contact pins come through to the top and are soldered there: keep those spots free of parts.
   - It covers the bare square under the WROOM's ground pad, so solder the WROOM and test the board first, and the holder last.
   - The other through-hole parts (RJ11 jacks, J3, J6, J7) go outside the holder's area. Their leads would stick out underneath, and the holder wouldn't sit flat.
-- **Battery protection:** a DW01A and a dual MOSFET (FS8205A) in the cell's minus line, as on every TP4056 module. So any 18650 works, flat-top or protected. It cuts the cell off at 2.5 V (2.4–2.6 V) and on a short, and draws about 3 µA (at most 6 µA). 2.5 V is only the last resort: the firmware should warn long before.
-- **Reverse polarity:** a P-MOSFET (AO3401A) in the cell's plus line. A cell put in the wrong way round then switches nothing on, instead of destroying the chips.
+- **Battery protection:** a DW01A and a dual MOSFET (FS8205A) in the cell's minus line, as on every TP4056 module. So a plain cell without its own protection is fine, and the better choice: the holder is made for 65 mm cells (69 ± 0.5 mm in its drawing), and protected ones are often 68–70 mm long. It cuts the cell off at 2.5 V (2.4–2.6 V) and on a short, and draws about 3 µA (at most 6 µA). 2.5 V is only the last resort: the firmware should warn long before.
+- **Reverse polarity:** a P-MOSFET (AO3401A, Q1) in the cell's plus line, and a second one (Q3) that keeps it off while USB is plugged in. A cell put in the wrong way round then switches nothing on, instead of destroying the chips.
 - **Charger: MCP73831,** SOT-23-5. 2.7 kΩ on PROG sets 370 mA, so a 3000 mAh cell charges in about 9 hours. With USB unplugged it draws 0.15 µA (typical) from the cell.
   - At the start of a charge it turns up to about 0.6 W into heat, and slows down by itself if it gets too hot. Place it away from the cell, outside the holder's area.
 - **Charge LED:** a green LED from USB's 5 V through 1 kΩ into the charger's status pin. It's on while charging, off when the cell is full, and never draws from the cell.
@@ -93,7 +93,7 @@ Left out: the buck converter, CAN and the D-Sub.
 | Charger MCP73831T-2ACI/OT | C424093 | SOT-23-5 | 15,034 | 1 | $0.77 |
 | Battery protection DW01A (PUOLOP) | C351410 | SOT-23-6 | 42,500 | 20 | $0.03 |
 | Dual MOSFET FS8205A (FUXINSEMI) | C908265 | SOT-23-6 | 46,630 | 10 | $0.07 |
-| P-MOSFET AO3401A, JLCPCB Basic part | C15127 | SOT-23 | 1,173,150 | 5 | $0.08 |
+| P-MOSFET AO3401A (2 per board), JLCPCB Basic part | C15127 | SOT-23 | 1,173,150 | 5 | $0.08 |
 | 18650 holder MYOUNG BH-18650-A6AJ012 | C19184084 | through hole | 1,945 | 1 | $1.35 |
 | 1 MΩ (2 per board), JLCPCB Basic part | C17514 | 0805 | 741,400 | 100 | under $0.01 |
 
@@ -101,19 +101,19 @@ Left out: the buck converter, CAN and the D-Sub.
 - **FS8205A:** several different parts are sold under that name, with different pinouts. Take the pinout from the datasheet of exactly C908265, not from a TP4056 module.
 - **From the Pyromat board's order:** LM66200, RT9080 (2 per board), WS2812B-2020-V6, TS-1187A (2), USBLC6-2SC6, SD05 (4: 3 for 1-Wire, 1 for USB), 22 Ω (2), 100 Ω (4: 3 for 1-Wire, 1 for the DW01A), 10 kΩ and 22 µF. Ordered together, add this board's counts to the packs.
 - **Left over** (from v1.0 or bought before): ESP32-C6-WROOM-1U, SX1276 modules, 868 MHz and 2.4 GHz antennas, USB-C, plenty of RJ11 jacks (C189737, the same as on the daisy-chain board), green LED LTST-C193KGKT-5A (0603), and the resistors and capacitors below.
-- **Check the leftovers,** per board (counted on the schematic): 3 × 2.2 kΩ, 1 × 2.7 kΩ, 2 × 1 kΩ (charge LED, DW01A), 2 × 5.1 kΩ (USB-C), 2 × 100 kΩ (sensor supply EN, LED data), 5 × 100 nF, 5 × 1 µF, 5 × 10 µF, 1 × 22 µF (0805).
+- **Check the leftovers,** per board (counted on the schematic): 3 × 2.2 kΩ, 1 × 2.7 kΩ, 2 × 1 kΩ (charge LED, DW01A), 2 × 5.1 kΩ (USB-C), 3 × 100 kΩ (sensor supply EN, LED data, Q1's gate), 5 × 100 nF, 7 × 1 µF, 5 × 10 µF, 1 × 22 µF (0805).
 - **Other 18650 holders at LCSC:** BH-18650-A1AJ006 (C5290175, $0.70, 1,258 in stock) is cheaper, with a coil spring, but 18.2 mm tall and of PP, which isn't flame-retardant. BH-18650-B1BA002 (C2988620) is SMD only.
 
 ## Schematic (2026-12-21)
 
-Drawn by script (`gen.py` holds the layout and a separately written list of all nets, `draw.sh` draws it, `check.sh` runs the editor's check, compares its netlist and saves `page1.png` and `page2.png`). The editor's netlist matches the separate list (47 nets). Its rule check gives one warning, about the library's IPEX socket, as on the Pyromat board.
+Drawn by script (`gen.py` holds the layout and a separately written list of all nets, `draw.sh` draws it, `check.sh` runs the editor's check, compares its netlist and saves `page1.png` and `page2.png`). The editor's netlist matches the separate list (48 nets since 2026-12-22). Its rule check gives one warning, about the library's IPEX socket, as on the Pyromat board.
 
 - **Page "Power":** cell and protection, charger, USB-C, power selection and 3.3 V. **Page "Node":** ESP32-C6 with the status LED, buttons and headers, LoRa, the 1-Wire ports with the switched supply.
-- **Designators:** J3 (debug), J6 (RS-485) and J7 (RS-232) as on the Pyromat board. J1 is USB-C, J2 the antenna socket, J4, J5 and J8 the RJ11 jacks of buses 1–3. U4–U8 as on the Pyromat board (LM66200, main RT9080, ESP32, radio, sensor RT9080). U1 DW01A, U2 MCP73831, U3 USBLC6, Q1 AO3401A, Q2 FS8205A, BT1 the holder, LED2 the charge LED.
-- **Cell plus:** holder + → Q1's drain. Its source is VBAT: charger, LM66200 VIN2, the divider, and the DW01A's VCC (through 100 Ω, with 100 nF to the cell minus). Q1's gate is on the holder's minus. A cell the right way round turns it on, so it also carries the charging current back. A reversed cell keeps it off, and its body diode blocks.
+- **Designators:** J3 (debug), J6 (RS-485) and J7 (RS-232) as on the Pyromat board. J1 is USB-C, J2 the antenna socket, J4, J5 and J8 the RJ11 jacks of buses 1–3. U4–U8 as on the Pyromat board (LM66200, main RT9080, ESP32, radio, sensor RT9080). U1 DW01A, U2 MCP73831, U3 USBLC6, Q1 and Q3 AO3401A, Q2 FS8205A, BT1 the holder, LED2 the charge LED.
+- **Cell plus:** holder + → Q1's drain. Its source is VBAT: charger, LM66200 VIN2, the divider, and the DW01A's VCC (through 100 Ω, with 100 nF to the cell minus). Q1's gate is on the holder's minus through R22 (100 kΩ). A cell the right way round turns it on, so it also carries the charging current back. A reversed cell keeps it off, and its body diode blocks. Q3 (source VBAT, gate holder +, drain Q1's gate) turns on when VBAT is about 1 V above the cell's plus, and so holds Q1 off.
 - **Cell minus:** holder − → Q2 → board GND. The charger, USB and everything else use board GND, after the protection, so the DW01A can stop charging too.
 - **Charger:** VDD from USB's 5 V, 10 µF at its input and at VBAT, PROG 2.7 kΩ to GND. The charge LED runs from USB's 5 V through 1 kΩ into STAT.
-- **LM66200** as on the Pyromat board: VIN1 = USB's 5 V, VIN2 = VBAT. Its output (VSYS) feeds both RT9080s. **3V3_SENS** feeds the 3 RJ11 jacks, the 3 pull-ups, and pin 1 of J6 and J7.
+- **LM66200** as on the Pyromat board: VIN1 = USB's 5 V, VIN2 = VBAT. 1 µF right at each input (C18 on USB's 5 V, C19 on VBAT). Its output (VSYS) feeds both RT9080s. **3V3_SENS** feeds the 3 RJ11 jacks, the 3 pull-ups, and pin 1 of J6 and J7.
 
 Checked against the datasheets while drawing:
 
@@ -127,6 +127,70 @@ Added while drawing:
 - **22 µF at the LM66200's output** (C6, 0805) and **100 nF at the LED** (C12), as on the Pyromat board.
 - **A note:** a new cell may leave the DW01A off until USB is plugged in once. Some protection chips start that way; this datasheet doesn't say.
 
+## Placement (2026-12-21)
+
+The board is 92 × 33 mm, seen from above with the plugs at the bottom. Positions are in mm from the bottom left corner. Pictures: `pcb\placement.png` (layout with connections and labels), `pcb\editor.png`, `pcb\placement-3d.png`.
+
+- **Size:** the holder is 77.3 mm long, so 7.35 mm stay free at each end for the M3 holes and the charger (user's choice: 4 holes, about 92 × 32 mm). It became 1 mm taller than planned, so every part label fits next to its part.
+- **Holder (BT1)** on the bottom, centre (46, 22.15), plus at the left (x = 10.3), minus at the right (x = 81.7).
+  - EasyEDA mirrors a part on the bottom top to bottom, so BT1 needs rotation 180 to have its plus on the left.
+  - Its 3 plastic pegs come through the board at (10.2, 14.15), (18.4, 30.15) and (73.6, 14.15): nothing sits on them.
+- **Plug strip** (bottom edge, outside the holder): USB-C, then J7 (RS-232) and J3 (debug) in one row, with J6 (RS-485) above J7, then the jacks for buses 1–3 (J4, J5, J8).
+  - J6's pins 1–4 line up with J7's, so one row of pin names between them serves both. J3 has its own row above it.
+  - All through-hole parts are here, at least 1 mm from the holder's outline, so their leads don't stop the holder sitting flat.
+- **Groups:**
+  - Left end, beside the holder (not above the cell): the charger U2 with its parts and the charge LED.
+  - Left, above the holder: USB protection, Q1 right at the cell's plus pin, Q3 and R22 to its right, the 3 test points in one row (VBAT, 3V3, GND), the battery divider, RESET.
+  - Between the headers and the ESP32: the LM66200 and both RT9080s in one row (main 3.3 V, sensor supply). C18 sits right below the LM66200, between USB-C and J6, and C19 right above it.
+  - ESP32 in the middle, the radio to its right with its SPI pins facing it (as on the Pyromat board), the antenna socket J2 right of the radio's RF pin.
+  - Above each jack, in one row: its ESD diode, 100 Ω and pull-up.
+  - Right end: the battery protection (Q2, U1) next to the cell's minus pin. BOOT and the status LED at the top right.
+- **For the case:**
+  - M3 holes at (3.8, 3.8), (88.2, 3.8), (3.8, 29.2) and (88.2, 29.2), each with 7 mm kept free on top. The standoffs stand beside the holder, which starts 3.55 mm from each hole's centre. The holder is 14.9 mm tall: make the standoffs at least that tall.
+  - The plugs' centres: USB-C x = 13, RJ11 x = 50.8, 64.4 and 78.0. They stick out past the edge: USB-C 1.1 mm, RJ11 2.65 mm (as on the Pyromat board).
+  - BOOT at (74.2, 29.0) and the status LED at (80.0, 29.6), next to each other for the lid. RESET at (11.4, 28.9), the charge LED at (4.0, 20.7).
+  - EasyEDA has no 3D model of the WROOM: add its height by hand.
+- **Checked:** every pin in the editor sits within 0.01 mm of the script's position, the netlist still matches the schematic (47 nets), and the design check reports only the missing traces.
+- **Changed footprints,** as on the Pyromat board: USB-C pads 0.4 mm longer, test points 1.5 mm.
+- **Labels:** 1 mm high; R8, C3, C9, C11, C13, Q3, R12, R22 and SW2 got 0.8 mm (JLCPCB still prints that). The two modules and USB-C have no label. Each jack has its designator and bus number ("J4 BUS 1"). The board name sits on the bottom side, in the plug strip.
+- **Changed while routing:** U3 turned by 180°, so D+ and D− don't cross. R1 and R2 moved 0.3–0.4 mm apart, so the USB pair fits between them.
+- `pcb\clearvias.js` deletes all vias: only for use before routing, when they're all the ESP32's ground-pad vias (`place.js` makes them again).
+
+## Routing (2026-12-21)
+
+All routes are made by hand in `pcb\manual.py`, without the autorouter: it doesn't see through-hole pins and pegs, and this board has many. The script checks gaps, holes and that every net is complete before it writes anything. The editor's design check then finds no errors and no missing connections, and the netlist still matches the schematic (48 nets since 2026-12-22). After importing a changed schematic, close and open the project before trusting the design check: until then it reported 121 missing connections that weren't real.
+
+- **Layers:** short links at the parts on top, long runs left to right on inner 2, runs up and down on the bottom. Inner 1 is a solid GND plane without traces. The other three are filled with GND too.
+- **Widths:** cell plus 1.0 mm, VBAT and the main 3.3 V 0.5–0.8 mm, USB's 5 V 0.5–0.6 mm, sensor supply 0.3–0.4 mm, signals 0.2 mm. Narrower only right at U4's and U5's pins. At least 0.19 mm between copper of different nets.
+- **Protection parts sit in the path:** USB's 5 V reaches D1 before C1 and the charger, D+ and D− run straight through U3, and each 1-Wire line goes jack, diode, 100 Ω.
+- **Main 3.3 V:** from U5 on the bottom up to C9 and the ESP32, then along the top edge to the radio and the LED.
+- **Long, but harmless:** BAT_N to R22 (at Q1's gate) and VBAT to R5 run across the board on inner 2. They carry only µA.
+- **Sensor supply:** on inner 2 above the jacks' pins, to J6 and J7 on top between the two header rows.
+- **Under U6 and U7:** no traces on the top layer, only stubs of about 1 mm from a pad to its via.
+- **Antenna trace** from U7 to J2: about 1 mm between the pads, 0.36 mm wide (50 Ω on JLC04161H-7628), GND all around.
+- **Vias:** 206, all 0.3 / 0.6 mm except the 9 in U6's ground pad. No other via sits in a pad. None of the extra GND vias sits under a screw head or near the holder's metal contacts.
+- **Cell pins, plus and minus:** no GND copper within about 1 mm of them on any layer, because the holder's metal contacts lie right below. GND touching the minus contact would bypass the battery protection. Q2's three GND vias stand just outside that area.
+- **Labels:** D4, R11, R13, C6, C9 and U4 print over a (covered) via: there was no better spot.
+- **Pictures** in `pcb`: `routing-top.png`, `routing-inner1.png`, `routing-inner2.png` and `routing-bottom.png` from the editor; `m-top.png`, `m-in2.png` and `m-bottom.png` drawn by script, with one colour per supply.
+- **For the order,** as on the Pyromat board: vias covered by solder mask ("tented"), and stackup JLC04161H-7628.
+
+## Sanity check (2026-12-22)
+
+Parts and schematic, checked against the datasheets of the DW01A, FS8205A, AO3401A, MCP73831, LM66200, RT9080, WS2812B and the holder.
+
+- **Found: a reversed cell with USB plugged in.** With Q1 alone, the charger's voltage on VBAT turned Q1 on. The charger would have drained the reversed cell at about 37 mA, and after some days charged it backwards, a fire risk. The DW01A allows charging from 0 V, so it might not have stopped that. Analog Devices describes the fault and the fix in [AN-171](https://www.analog.com/en/resources/app-notes/an-171.html).
+- **Fixed with Q3 and R22.** R22 also keeps a broken Q1 gate from shorting the cell. Not tried on hardware yet.
+- **Side effect:** a fairly empty cell put in while USB is plugged in may stay blocked (the node runs from USB). Replugging USB frees it.
+- **Everything else is fine:** pinouts, charge current, charge LED, power selection, sensor supply (it pulls its output to GND when off), ESP32 pins. All new parts are in stock.
+
+**Placement and routing,** checked on the finished board file the same day:
+
+- **Added: C18 and C19,** 1 µF at each LM66200 input. TI wants them close to the chip. The nearest capacitors were 24 mm (USB) and 29 mm (cell) of trace away.
+- **Added: the no-copper area at the cell's minus pin.** Only the plus pin had one.
+- **Everything else is fine:** the holder's pins and pegs match its drawing, and no through-hole pin sits under it. The footprints of the ESP32, radio and USB-C weren't checked against datasheets.
+- **When soldering:** the holder's minus pad is only 0.43 mm from Q2's GND pad, and a solder bridge there bypasses the protection: check it before putting a cell in. Keep the solder on the bare square under the ESP32 flat, or the holder won't sit flush.
+- **Standoffs:** at most 6 mm wide, because the holder starts 3.55 mm from the hole centres.
+
 ## Battery life, rough
 
 - **The board idles at about 16 µA:** ESP32-C6 in deep sleep about 7 µA, battery protection about 3 µA, main RT9080 2 µA, divider 2 µA, LM66200 1.3 µA, the rest under 1 µA. That's about 140 mAh per year, under 5 % of a 3000 mAh cell.
@@ -138,6 +202,8 @@ Added while drawing:
 ## Firmware needed
 
 - A `boards.toml` entry, and a temp-station node in `nodes.toml` (`power = "deep-sleep"`, `ds18b20` with `max_per_bus = 2`, `battery`).
+- **Stop at a low battery:** below about 3.2 V at the cell, stop polling and sending. The 3.3 V then sags towards 3.0 V, the minimum of the ESP32 and the DS18B20s, and the DW01A cuts off only at 2.5 V: in between, the node could reset over and over.
+- **Radio pins in deep sleep:** nothing holds SCK, MOSI and RST yet. If they float, the radio may draw extra current. Look here first if the board sleeps at well above 16 µA.
 - **Switched sensor supply:** a pin in `boards.toml`, passed to the coprocessor in the `lp-shared` block. The main core switches it on for the search at cold boot, the coprocessor for each poll; a few ms after switching on, the sensors are ready. While it's off, no pin on it may be driven high: the 1-Wire pins stay released (open drain), like TX and DE on J6 and J7.
 
 ## Test the first board (later, under "Open hardware checks")
@@ -146,5 +212,6 @@ Added while drawing:
 - Unplug USB while the node sends: it keeps running without a reset.
 - The battery protection cuts off a nearly empty cell at about 2.5 V (with a lab supply instead of a cell).
 - A new cell starts the board without USB. If it doesn't, check that plugging in USB once frees it (see "Schematic").
-- A cell put in the wrong way round: nothing happens, and the board works afterwards.
+- A cell put in the wrong way round, without USB **and with USB plugged in** (put in before and after the plug): no current flows, and the board works afterwards. Use a lab supply with a low current limit instead of a cell.
+- A fairly empty cell put in while USB is plugged in: if it doesn't charge, unplug and replug USB (see "Sanity check").
 - The sleep current, measured at the cell: about 15 µA between polls.
