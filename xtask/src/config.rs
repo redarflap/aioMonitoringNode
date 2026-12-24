@@ -444,7 +444,7 @@ mod tests {
         // A bit field takes one threshold for all its flags.
         assert_eq!(keys(Source::Eder)[..2], ["flags", "refill_mode"]);
         assert_eq!(keys(Source::Pyromat).len(), 14);
-        assert_eq!(keys(Source::Heatmeter).len(), 7);
+        assert_eq!(keys(Source::Heatmeter).len(), 8);
     }
 
     #[test]

@@ -341,14 +341,14 @@ mod tests {
         let heatmeter = &kinds["5"];
         assert_eq!(heatmeter["source"], "heatmeter");
         let fields = heatmeter["fields"].as_array().unwrap();
-        assert_eq!(fields.len(), 7);
+        assert_eq!(fields.len(), 8);
         // HA's energy dashboard needs both.
         assert_eq!(fields[0]["device_class"], "energy");
         assert_eq!(fields[0]["state_class"], "total_increasing");
         // The error flags are a bit field.
-        assert_eq!(fields[6]["key"], "errors");
-        assert_eq!(fields[6]["bits"][7]["key"], "battery_low");
-        assert_eq!(fields[6]["bits"][7]["device_class"], "battery");
+        assert_eq!(fields[7]["key"], "errors");
+        assert_eq!(fields[7]["bits"][7]["key"], "battery_low");
+        assert_eq!(fields[7]["bits"][7]["device_class"], "battery");
     }
 
     #[test]

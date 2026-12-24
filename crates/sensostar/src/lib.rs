@@ -297,6 +297,9 @@ impl Error {
 /// frame's checksum was right, so such a record means a layout this parser
 /// doesn't know, not a broken frame; ending there keeps every value it
 /// reads correct.
+///
+/// Last, whole-degree temperatures are made more exact: see
+/// [`refine_temperatures`].
 pub fn parse(frame: &[u8]) -> Result<Heatmeter, Error> {
     let body = checked(frame)?;
     // `checked` makes sure there are C, A and CI.
@@ -312,7 +315,43 @@ pub fn parse(frame: &[u8]) -> Result<Heatmeter, Error> {
         .ok_or(Error::Header)?;
     let mut meter = Heatmeter::MISSING;
     pick(records, &mut meter);
+    refine_temperatures(&mut meter);
     Ok(meter)
+}
+
+/// Estimates the two temperatures to 0.1 °C if the meter sent them in whole
+/// degrees, as the SensoStar U does: it rounds them, but gives their
+/// difference in 0.01 K. The estimate is the middle of what fits all three
+/// values: flow = (flow + return + difference) / 2, and return the same with
+/// − difference. It's at most 0.5 °C off, like the whole degrees, but a third
+/// closer on average.
+///
+/// Leaves the temperatures alone if one of the three values is missing, if
+/// one has decimals already, or if they don't fit together.
+fn refine_temperatures(meter: &mut Heatmeter) {
+    let values = [meter.temp_flow, meter.temp_return, meter.temp_diff];
+    if values.contains(&i16::MIN) {
+        return;
+    }
+    // i32, so the sums can't overflow. All in 0.01 °C.
+    let [flow, ret, diff] = values.map(i32::from);
+    let whole = flow % 100 == 0 && ret % 100 == 0;
+    // Each is rounded by up to 0.5 °C, so together they're off by up to 1 °C.
+    let fits = (flow - ret - diff).abs() <= 100;
+    if !whole || !fits {
+        return;
+    }
+    // Half of `sum`, rounded to 0.1 °C.
+    let half = |sum: i32| (sum + 10).div_euclid(20) * 10;
+    // Can't fail: the estimates are within 0.5 °C of values that fit an i16
+    // with more room than that, because 327 °C is the last whole degree.
+    if let (Ok(flow), Ok(ret)) = (
+        i16::try_from(half(flow + ret + diff)),
+        i16::try_from(half(flow + ret - diff)),
+    ) {
+        meter.temp_flow = flow;
+        meter.temp_return = ret;
+    }
 }
 
 /// Checks a long frame's start, length, checksum and stop byte. Returns its
@@ -348,10 +387,11 @@ enum Field {
     Flow,
     TempFlow,
     TempReturn,
+    TempDiff,
     Errors,
 }
 
-const FIELD_COUNT: usize = 7;
+const FIELD_COUNT: usize = 8;
 
 /// Fills `meter`'s fields from the first current record of each.
 fn pick(records: &[u8], meter: &mut Heatmeter) {
@@ -375,6 +415,7 @@ fn pick(records: &[u8], meter: &mut Heatmeter) {
             Field::Flow => meter.flow = fit(value, u16::MAX),
             Field::TempFlow => meter.temp_flow = fit(value, i16::MIN),
             Field::TempReturn => meter.temp_return = fit(value, i16::MIN),
+            Field::TempDiff => meter.temp_diff = fit(value, i16::MIN),
             Field::Errors => meter.errors = flags(record.coding, record.value),
         }
     }
@@ -536,6 +577,8 @@ fn unit(vifs: &[u8]) -> Option<Unit> {
                 // 10^(t−3) °C = 10^(t−1) × 0.01 °C.
                 0x58..=0x5B => unit(Field::TempFlow, t - 1, 1, 1),
                 0x5C..=0x5F => unit(Field::TempReturn, t - 1, 1, 1),
+                // 10^(t−3) K = 10^(t−1) × 0.01 K.
+                0x60..=0x63 => unit(Field::TempDiff, t - 1, 1, 1),
                 _ => None,
             }
         }
@@ -727,6 +770,12 @@ mod tests {
         00 DB 10 5A 07 03 00 DB 10 5E 07 05 00 84 8F 0F 6D 00 00 E1 F1 04 6D 04 0C 8D 11 0F 09 07 \
         00 66 01 7D 16";
 
+    /// Our SensoStar U's first reply to `POLL` (2026-12-24). It has counted
+    /// nothing yet, and both sensors are at 21 °C.
+    const SENSOSTAR_U: &str = "68 37 37 68 08 00 72 15 68 65 63 C5 14 00 04 91 10 00 00 \
+        04 06 00 00 00 00 04 13 00 00 00 00 04 2B 00 00 00 00 04 3B 00 00 00 00 \
+        02 5B 15 00 02 5F 15 00 02 61 0E 00 01 FD 17 10 4A 16";
+
     /// Byte for byte as esphome-sensostar sends them
     /// (components/SensoStar_MBus/sensostar.cpp), with the checksums it
     /// computes at runtime for the 4th setup frame and the poll.
@@ -788,6 +837,23 @@ mod tests {
     }
 
     #[test]
+    fn sensostar_u() {
+        assert_eq!(
+            parse(&hex(SENSOSTAR_U)),
+            Ok(Heatmeter {
+                energy: 0,         // 04 06: kWh
+                volume: 0,         // 04 13: l
+                power: 0,          // 04 2B: W
+                flow: 0,           // 04 3B: l/h
+                temp_flow: 2110,   // 02 5B: 21 °C, refined to 21.1 °C
+                temp_return: 2090, // 02 5F: 21 °C, refined to 20.9 °C
+                temp_diff: 14,     // 02 61: 0.14 K
+                errors: 0x10,      // 01 FD 17: flow_error
+            })
+        );
+    }
+
+    #[test]
     fn kamstrup_multical_601() {
         assert_eq!(
             parse(&hex(KAMSTRUP_MULTICAL_601)),
@@ -798,6 +864,7 @@ mod tests {
                 flow: 543,         // 04 3B: l/h
                 temp_flow: 10_169, // 04 59: 101.69 °C
                 temp_return: 4616, // 04 5D: 46.16 °C
+                temp_diff: 5553,   // 04 61: 55.53 K
                 errors: u8::MAX,   // no error-flag record
             })
         );
@@ -814,6 +881,7 @@ mod tests {
                 flow: 0,
                 temp_flow: 1950,   // 0B 5A: BCD 195 × 0.1 °C
                 temp_return: 1970, // 0B 5E: BCD 197 × 0.1 °C
+                temp_diff: -20,    // 0B 62: BCD −2 × 0.1 K
                 errors: u8::MAX,   // no error-flag record
             })
         );
@@ -874,6 +942,7 @@ mod tests {
             let meter = meter(&int4(vif, raw));
             (meter.temp_flow, meter.temp_return)
         };
+        let diff = |vif, raw| meter(&int4(vif, raw)).temp_diff;
         assert_eq!(temps(0x59, 10_169), (10_169, i16::MIN)); // 0.01 °C
         assert_eq!(temps(0x5A, 195), (1950, i16::MIN)); // 0.1 °C
         assert_eq!(temps(0x58, 46_169), (4616, i16::MIN)); // 0.001 °C, cut off
@@ -882,6 +951,68 @@ mod tests {
         assert_eq!(temps(0x5E, 197), (i16::MIN, 1970));
         // Cut off toward −∞: −0.001 °C is −0.01 °C.
         assert_eq!(temps(0x58, -1), (-1, i16::MIN));
+        assert_eq!(diff(0x60, 5539), 553); // 0.001 K, cut off
+        assert_eq!(diff(0x61, 14), 14); // 0.01 K
+        assert_eq!(diff(0x62, -2), -20); // 0.1 K
+        assert_eq!(diff(0x63, 5), 500); // K
+    }
+
+    /// The temperatures `parse` gives for whole degrees and a difference in
+    /// 0.01 K.
+    fn refined(flow: i32, ret: i32, diff: i32) -> (i16, i16) {
+        let meter = meter(&[int4(0x5B, flow), int4(0x5F, ret), int4(0x61, diff)].concat());
+        assert_eq!(i32::from(meter.temp_diff), diff);
+        (meter.temp_flow, meter.temp_return)
+    }
+
+    #[test]
+    fn whole_degrees_are_refined() {
+        // Read from our meter; its display showed 22.82 and 22.24 °C.
+        assert_eq!(refined(23, 22, 57), (2280, 2220));
+        // The difference says exactly what the whole degrees say.
+        assert_eq!(refined(60, 40, 2000), (6000, 4000));
+        // Colder flow than return, and below 0 °C.
+        assert_eq!(refined(20, 21, -140), (1980, 2120));
+        assert_eq!(refined(-1, -2, 60), (-120, -180));
+        // The most that rounding can explain: 60.5 and 39.5 °C.
+        assert_eq!(refined(60, 40, 2100), (6050, 3950));
+    }
+
+    #[test]
+    fn refined_temperatures_are_never_worse_than_half_a_degree() {
+        // Every pair of true temperatures in 0.01 °C steps over 2 °C, rounded
+        // as the meter does it.
+        let round = |value: i32| (value + 50).div_euclid(100);
+        for flow in 5000..5200 {
+            for ret in 4000..4200 {
+                let mut meter = Heatmeter {
+                    temp_flow: (round(flow) * 100) as i16,
+                    temp_return: (round(ret) * 100) as i16,
+                    temp_diff: (flow - ret) as i16,
+                    ..Heatmeter::MISSING
+                };
+                refine_temperatures(&mut meter);
+                // 0.5 °C, and 0.05 °C from rounding to 0.1 °C.
+                assert!((i32::from(meter.temp_flow) - flow).abs() <= 55);
+                assert!((i32::from(meter.temp_return) - ret).abs() <= 55);
+            }
+        }
+    }
+
+    #[test]
+    fn other_temperatures_stay() {
+        // They don't fit the difference: 1.01 °C apart.
+        assert_eq!(refined(60, 40, 2101), (6000, 4000));
+        // One has decimals already.
+        let records = [int4(0x5A, 605), int4(0x5F, 40), int4(0x61, 2070)].concat();
+        let decimals = meter(&records);
+        assert_eq!((decimals.temp_flow, decimals.temp_return), (6050, 4000));
+        // No difference, or no return temperature.
+        let records = [int4(0x5B, 60), int4(0x5F, 40)].concat();
+        assert_eq!(meter(&records).temp_flow, 6000);
+        let records = [int4(0x5B, 60), int4(0x61, 2070)].concat();
+        let missing = meter(&records);
+        assert_eq!((missing.temp_flow, missing.temp_return), (6000, i16::MIN));
     }
 
     #[test]

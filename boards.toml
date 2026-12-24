@@ -11,7 +11,7 @@ radio = "sx127x"                                             # SX1276
 lora = { sck = 20, mosi = 19, miso = 18, cs = 21, rst = 22 } # DIO0 isn't wired, so the firmware polls the radio
 battery = { adc = 2, divider = 2.0 }                         # placeholder: set the real pin and divider before flashing
 onewire = [3]                                                # placeholder
-uart = { tx = 6, rx = 7 }                                    # placeholder: to the heat meter's module slot; not GPIO 16, UART0's boot log goes out there
+uart = { tx = 5, rx = 4 }                                    # to the heat meter's module slot: ADC1 CH5 to its pin 5, ADC1 CH4 to its pin 6 (docs/c6-meter-wiring.png)
 
 [boards.t3s3] # from docs/legacy-porting.md
 chip = "esp32s3"
@@ -27,12 +27,12 @@ radio = "sx127x"
 lora = { sck = 36, mosi = 35, miso = 37, cs = 5, rst = 6 } # DIO0 is wired, but to an unknown GPIO
 uart = { rx = 17 }                                        # from the Eder; TX on GPIO 18 is wired but unused
 
-[boards.feather-s3-meter] # the heat meter's: an old FeatherS3 (FS3-01), wired like the legacy FeatherS3s
+[boards.feather-s3-meter] # the heat meter's: an old FeatherS3 (FS3-01), LoRa on its left side, the meter on its right (docs/feather-s3-meter-wiring.png)
 chip = "esp32s3"
 radio = "sx127x"
 lora = { sck = 36, mosi = 35, miso = 37, cs = 5, rst = 6 } # no DIO0, so the firmware polls the radio
 onewire = [1]                                             # both DS18B20s share this bus
-uart = { tx = 18, rx = 17 }                               # to the heat meter's module slot: TX to its pin 5, RX to its pin 6
+uart = { tx = 10, rx = 7 }                                # to the heat meter's module slot: TX to its pin 5, RX to its pin 6
 
 [boards.pyromat-s3] # placeholders: the real pins are still unknown
 chip = "esp32s3"

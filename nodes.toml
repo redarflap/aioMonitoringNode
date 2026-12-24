@@ -77,7 +77,7 @@ sources.pyromat = {}
 # The heat meter, a SensoStar U, and two DS18B20s: the node polls the meter (through its
 # module slot) and the sensors every min_interval.
 [nodes.heatmeter]
-board = "feather-s3-meter"
+board = "c6-dev"
 node_id = 5
 power = "always-on"
 heartbeat = 300      # s

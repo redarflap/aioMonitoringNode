@@ -350,6 +350,13 @@
           "state_class": "measurement"
         },
         {
+          "key": "temp_diff",
+          "type": "i16",
+          "divisor": 100,
+          "unit": "K",
+          "state_class": "measurement"
+        },
+        {
           "key": "errors",
           "type": "u8",
           "divisor": 1,

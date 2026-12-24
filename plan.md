@@ -82,38 +82,41 @@ Built and committed, but not yet tried on a board. Delete each line once it pass
 
 Before wiring:
 - Check that the meter has "Modul" on the top edge of its front cover. Without it, there's no module connector.
-- The board is an old FeatherS3 (`feather-s3-meter` in `boards.toml`). Compare its GPIO labels with that entry: the pins come from the legacy FeatherS3 projects, not from this board revision (FS3-01).
+- The board is the `SensorNodeC6` v1.0 (`c6-dev` in `boards.toml`), with its built-in LoRa. It uses the same two pins as the new heat meter board. Fallback: the old FeatherS3, `board = "feather-s3-meter"` in `nodes.toml`, wired as in `docs/feather-s3-meter-wiring.png`.
+- **Never connect the meter to the board's "MBUS" plug or to anything around it:** there are 30 V whenever the board has power.
 - Count the connector's pins from [esphome-sensostar's photo](https://github.com/STB3/esphome-sensostar/blob/main/pictures/Sensostar_internal_connector.png): pin 1 is bottom right, pin 2 bottom left. Its schematics number the connector mirrored.
 - The meter's logic level is about 3 V, not inverted: esphome-sensostar's boards supply the meter with 3.0–3.3 V and connect its UART straight to the ESP through 100 Ω. So no level shifter, and never a MAX3232: its RS-232 levels could damage the meter.
 - The idle level of pin 6 (the meter's TX) is 3.17 V (measured 2026-12-22), but only with the 56 kΩ on pin 10. Without it, the pin stays at 0 V.
 - Keep the meter's own battery plugged in. esphome-sensostar unplugs it only because its board supplies the meter through pin 3, and warns that the meter may stop working for good after a longer time without power.
 
-Wire the connector:
+Wire the connector, as in the picture `docs/c6-meter-wiring.png`:
 
 | Meter pin | Connect to |
 |---|---|
-| 2 | GND |
-| 5 (meter RX) | GPIO 18 (the ESP's TX), through 1 kΩ |
-| 6 (meter TX) | GPIO 17 (the ESP's RX), through 1 kΩ |
-| 10 | a 56 kΩ resistor to GND |
+| 2 | GND: the lower pad of the empty resistor R712, next to "ADC1 CH5" (the top pad of that column, R713, has 3.3 V), or "−" of the VIN plug |
+| 5 (meter RX) | "ADC1 CH5", square hole: IO5 (the ESP's TX), through 1 kΩ |
+| 6 (meter TX) | "ADC1 CH4", square hole: IO4 (the ESP's RX), through 1 kΩ |
+| 10 | a 56 kΩ resistor to GND, for example to pin 12 right next to it |
 | 3 | nothing: the node never runs from the meter's battery |
 
-Wire both DS18B20s to GPIO 1, 3V3 and GND, with one 4.7 kΩ pull-up from GPIO 1 to 3V3. Power the board over USB.
+Don't use the 1-Wire jacks: their 2.2 kΩ pull-ups are too strong for the meter's TX behind 1 kΩ, and they carry 5 V.
+
+Power the board over USB. Plug in USB before the meter's wires, and unplug the wires before USB: without power, the ESP32 could draw current from the meter's TX and drain its battery. The DS18B20s aren't part of this test, so the log shows 0 sensors, maybe after a warning about their bus.
 
 Then paste the new `decoder/decode.js` into the Node-RED function node and run `cargo xtask run heatmeter`.
 
-- The log shows `heatmeter: the meter is set up`, then `heatmeter: first reply 68 ...`. Copy that hex into a test in `crates/sensostar`: it's the first real SensoStar reply, the best test there is.
+- **Passed on 2026-12-24** on the `SensorNodeC6`, with counters still at 0: the setup, the first reply (now a test in `crates/sensostar`) and the next poll. No inverted signals needed. The temperatures and their difference match the meter's display (22.82 / 22.24 °C, 0.58 K there; 23 / 22 °C, 0.57 K here).
 - **`NoSetupAnswer { frame: 1 }` on every try:** the meter doesn't answer at all.
   - Check the wiring, whether TX and RX are swapped, and the 56 kΩ on pin 10.
   - Then try inverting TX and RX in `heatmeter_uart` (`firmware/node/src/board/mod.rs`) with esp-hal's `with_output_inverter` / `with_input_inverter`.
   - A later frame number means the meter stopped answering partway through the setup: compare with esphome-sensostar's sequence.
 - **Set up, but the poll gives `NoReply` or `Bad`:** `received` shows how many bytes came, and the first reply's hex shows the frame.
-- **The values in HA:** `heatmeter energy`, `volume`, `power`, `flow`, `temp_flow` and `temp_return` appear under the heatmeter device and match the meter's display. Energy is in whole kWh and volume in whole litres, both cut off.
+- **The values in HA:** `heatmeter energy`, `volume`, `power`, `flow`, `temp_flow`, `temp_return` and `temp_diff` appear under the heatmeter device and match the meter's display. Energy is in whole kWh and volume in whole litres, both cut off. `temp_flow` and `temp_return` are estimates, up to 0.5 °C off the display.
   - A value that stays unknown means the meter sends it in a unit or coding that `crates/sensostar` doesn't read yet (energy in GJ, say). The first reply shows which.
-- **The 8 error flags:** they're off, unless the meter's display shows an error.
-  - Their bit meanings come only from esphome-sensostar. If one turns on, compare it with the error code on the display.
+- **The 8 error flags:** they're off, unless the meter's display shows an error (`H` and the flags in hex, 6th value of its main loop).
+  - `flow_error` (`H 10`) is on until the meter is mounted: it means air in the pipe. It must go off once the pipe is filled, because the meter counts no energy or volume while it's on.
   - Flags that stay unknown mean the reply has no `FD 17` record.
-- **The DS18B20s:** the log lists both ROM codes with their `sensor_id`, and they appear in HA as `ds18b20 <sensor_id>` under the heatmeter device.
+- **The DS18B20s,** later on the new board: the log lists both ROM codes with their `sensor_id`, and they appear in HA as `ds18b20 <sensor_id>` under the heatmeter device.
 - **Over a day:** the meter answers every poll (every 2 minutes), and after the first setup the log shows none again.
   - If the meter stops answering, raise `min_interval`: it runs on its own battery.
   - New values come only every 2 minutes, so `min_interval` is 120 s. esphome-sensostar gets them every 10 s with a 15 kΩ resistor between pins 12 and 14 of the meter's second connector (the display then shows a plug). Leave it out: it probably drains the meter's battery faster.

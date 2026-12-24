@@ -17,9 +17,13 @@ pub struct Heatmeter {
     pub power: u16,
     /// Water flow in l/h.
     pub flow: u16,
-    /// Water temperatures in °C × 100.
+    /// Water temperatures in °C × 100. Our SensoStar U sends only whole °C;
+    /// `crates/sensostar` estimates them to 0.1 °C with `temp_diff`.
     pub temp_flow: i16,
     pub temp_return: i16,
+    /// `temp_flow` minus `temp_return` in K × 100, as the meter gives it (our
+    /// SensoStar U: in 0.01 K).
+    pub temp_diff: i16,
     /// The meter's error flags (`ERROR_BITS`), the low byte of its error-flag
     /// record.
     pub errors: u8,
@@ -58,11 +62,12 @@ impl Heatmeter {
         flow: u16::MAX,
         temp_flow: i16::MIN,
         temp_return: i16::MIN,
+        temp_diff: i16::MIN,
         errors: u8::MAX,
     };
 
     /// The fields in `FIELDS` order.
-    fn values(&self) -> [i64; 7] {
+    fn values(&self) -> [i64; 8] {
         [
             self.energy.into(),
             self.volume.into(),
@@ -70,6 +75,7 @@ impl Heatmeter {
             self.flow.into(),
             self.temp_flow.into(),
             self.temp_return.into(),
+            self.temp_diff.into(),
             self.errors.into(),
         ]
     }
@@ -89,8 +95,9 @@ impl Section for Heatmeter {
     const KIND: u8 = 5;
 
     /// Power sends when it moves by more than 1 kW, temperatures by more
-    /// than 0.5 °C, the flags on any change. The counters grow all the time
-    /// and the flow moves with the power, so they only ride along.
+    /// than 0.5 °C, the flags on any change. The counters grow all the time,
+    /// and the flow and the temperature difference move with the power, so
+    /// they only ride along.
     const FIELDS: &'static [Field] = &[
         // `total_increasing`, so HA's energy dashboard can use it.
         Field::new("energy", Type::U32, 1)
@@ -112,6 +119,11 @@ impl Section for Heatmeter {
             .with_state_class("measurement"),
         celsius("temp_flow"),
         celsius("temp_return"),
+        // No device class: HA would turn a "temperature" in K into °C by
+        // subtracting 273.15.
+        Field::new("temp_diff", Type::I16, 100)
+            .with_unit("K")
+            .with_state_class("measurement"),
         Field::new("errors", Type::U8, 1)
             .with_bits(ERROR_BITS)
             .with_threshold(0),
@@ -140,6 +152,7 @@ mod tests {
         flow: 543,
         temp_flow: 10_169,
         temp_return: 4616,
+        temp_diff: 5553,
         errors: 0x10,
     };
 
@@ -166,6 +179,7 @@ mod tests {
                 0x1F, 0x02, // flow: 0.543 m³/h
                 0xB9, 0x27, // temp_flow: 101.69 °C
                 0x08, 0x12, // temp_return: 46.16 °C
+                0xB1, 0x15, // temp_diff: 55.53 K
                 0x10, // errors: flow_error
             ]
         );
@@ -174,7 +188,7 @@ mod tests {
     #[test]
     fn missing_is_each_types_missing_value() {
         let mut expected = std::vec![0xFF; 12];
-        expected.extend([0x00, 0x80, 0x00, 0x80, 0xFF]);
+        expected.extend([0x00, 0x80, 0x00, 0x80, 0x00, 0x80, 0xFF]);
         assert_eq!(body(&Heatmeter::MISSING)[..], expected[..]);
     }
 
@@ -183,14 +197,14 @@ mod tests {
         // So the struct and the schema can't drift apart. The golden bytes
         // check each field's place and size.
         let size: usize = Heatmeter::FIELDS.iter().map(|field| field.ty.size()).sum();
-        assert_eq!(size, 17);
+        assert_eq!(size, 19);
         assert_eq!(body(&SAMPLE).len(), size);
         assert_eq!(SAMPLE.values().len(), Heatmeter::FIELDS.len());
     }
 
     #[test]
     fn error_flags() {
-        let errors = Heatmeter::FIELDS[6];
+        let errors = Heatmeter::FIELDS[7];
         assert_eq!(errors.key, "errors");
         let keys: std::vec::Vec<(&str, u8)> =
             errors.bits.iter().map(|bit| (bit.key, bit.bit)).collect();
@@ -252,11 +266,12 @@ mod tests {
     }
 
     #[test]
-    fn counters_and_flow_ride_along() {
+    fn counters_flow_and_difference_ride_along() {
         let now = Heatmeter {
             energy: SAMPLE.energy + 100,
             volume: SAMPLE.volume + 5000,
             flow: 0,
+            temp_diff: 0,
             ..SAMPLE
         };
         assert!(!now.changed(&SAMPLE, &defaults()));
@@ -278,7 +293,7 @@ mod tests {
         packet.push(&Battery::from_millivolts(3700)).unwrap();
         packet.push(&SAMPLE).unwrap();
         let bytes = packet.as_bytes();
-        assert_eq!(bytes.len(), 1 + 2 + 1 + 17);
+        assert_eq!(bytes.len(), 1 + 2 + 1 + 19);
         assert_eq!(bytes[..8], [0x05, 0x04, 0xB9, 0x05, 0xE7, 0x91, 0x00, 0x00]);
     }
 }

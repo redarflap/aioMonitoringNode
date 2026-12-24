@@ -171,12 +171,12 @@ test("the pyromat gateway's packet, with the real schemas.json", () => {
 test("the heat meter's packet, with the real schemas.json", () => {
     const { send, warnings } = decoder(SCHEMAS);
     // The golden bytes of crates/proto/src/heatmeter.rs.
-    const body = "e7910000b88f08008e0d1f02b927081210";
+    const body = "e7910000b88f08008e0d1f02b9270812b11510";
     // The node's two DS18B20s come last: 0001 at -10.125 °C, 3fa2 at 21.5 °C.
     const state = stateOf(send(packet(`0505${body}` + "01" + "01005eff" + "a23f5801"))).payload;
     assert.deepEqual(state.heatmeter, {
         energy: 37351, volume: 561.08, power: 34.7, flow: 0.543, temp_flow: 101.69,
-        temp_return: 46.16, sensor1_break: false, sensor1_short: false, sensor2_break: false,
+        temp_return: 46.16, temp_diff: 55.53, sensor1_break: false, sensor1_short: false, sensor2_break: false,
         sensor2_short: false, flow_error: true, electronics_error: false, reset: false,
         battery_low: false,
     });

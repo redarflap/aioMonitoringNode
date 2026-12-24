@@ -443,7 +443,7 @@ mod tests {
         assert_eq!(Fill::<0xF0>::THRESHOLDS, 0);
         assert_eq!(Battery::THRESHOLDS, 1);
         assert_eq!(Eder::THRESHOLDS, 18);
-        assert_eq!(Heatmeter::THRESHOLDS, 7);
+        assert_eq!(Heatmeter::THRESHOLDS, 8);
         // No fixed fields, one group field.
         assert_eq!(<Ds18b20>::THRESHOLDS, 1);
     }
