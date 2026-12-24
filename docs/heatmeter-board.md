@@ -2,20 +2,21 @@
 
 A new board for the `heatmeter` node: one small board **inside** the Engelmann SensoStar U, plugged onto its module connector. It reads the meter, runs from external 5 V, and also powers the meter, whose battery then is only the backup. Ordered at JLCPCB and soldered by hand. It reuses parts of the Pyromat board (`pyromat-board.md`).
 
-## Status (2026-12-22)
+## Status (2026-12-23)
 
-The schematic is drawn and all parts are placed (see "Placement"). Both wait for the user's review, with J1 changed and moved after the measurements (see "Below the board"). Nothing is routed or ordered yet.
+The schematic is drawn, the parts are placed, and the printed fit test passed. The board is routed (see "Routing"). A last check before ordering found no errors in circuit or layout, only mirrored text on the back, which is fixed (see "Last check"). Next: the user reviews the routing, then Gerber files and the order list. Nothing is ordered yet.
 
-- **Where to work:** the local EasyEDA Pro project `Documents\EasyEDA-Pro\projects\Heatmeter Node`. Scripts and pictures (`page1.png`, `page2.png`) in `Documents\EasyEDA-Pro\Heatmeter Node scripts\schematic`: `gen.py` holds the layout and a separate list of all nets, `draw.sh` draws it, `check.sh` checks it. In `pcb` next to it: `layout.py` holds the outline and all positions, `open.sh`, `run.sh` and `shut.sh` open the project, write the placement with checks, and close it. Pictures there: `placement.png`, and `overlay.png` (the board over the user's photo). Backup from before: `Documents\EasyEDA-Pro-backup-2026-12-22`.
-- **Fit test before routing:** `Documents\EasyEDA-Pro\Heatmeter Node scripts\fit-test` has the board with its tall parts and the spacer, as STEP (opens in Fusion 360) and STL. `model.py` makes them from `layout.py`.
+- **Where to work:** the local EasyEDA Pro project `Documents\EasyEDA-Pro\projects\Heatmeter Node`. Scripts and pictures (`page1.png`, `page2.png`) in `Documents\EasyEDA-Pro\Heatmeter Node scripts\schematic`: `gen.py` holds the layout and a separate list of all nets, `draw.sh` draws it, `check.sh` checks it. In `pcb` next to it: `layout.py` holds the outline and all positions, `open.sh`, `run.sh` and `shut.sh` open the project, write the placement with checks, and close it. Pictures there: `placement.png`, and `overlay.png` (the board over the user's photo). Backups: `Documents\EasyEDA-Pro-backup-2026-12-22` (before the first write) and `Documents\EasyEDA-Pro\Heatmeter Node backup before text fix 2026-12-23`.
+- **Fit test, passed on 2026-12-23:** the user printed the board and the spacer and put them into the meter. They fit easily, with free space underneath, and the lid closes. Files: `Documents\EasyEDA-Pro\Heatmeter Node scripts\fit-test` have the board with its tall parts and the spacer, as STEP (opens in Fusion 360) and STL. `model.py` makes them from `layout.py`.
 
 Steps, each reviewed by the user before the next: questions and parts, schematic, placement, fit test, routing, then Gerber files and the order list.
 
 ## Decided
 
 - **One board inside the meter.** Not an adapter plus a main board, and no case of its own.
-- **External 5 V,** which also powers the meter. The battery is only the backup, as in [esphome-sensostar](https://github.com/STB3/esphome-sensostar).
-- **One 1-Wire bus,** on pins, for 2 DS18B20s.
+- **The battery stays in the meter at first** (user, 2026-12-23). R16, a 0 Ω resistor in the supply line to the meter, is then **not fitted**: the meter runs from its own battery, and the board shares only GND, the two data lines and the 56 kΩ on pin 10 with it.
+- **Later, if wanted: external 5 V also powers the meter,** with the battery on the board as backup, as in [esphome-sensostar](https://github.com/STB3/esphome-sensostar). See "Moving the battery".
+- **One 1-Wire bus,** on one plug, for 2 DS18B20s.
 - **5 V and flashing over one cut USB cable** (details under "Proposed").
 - **No extras:** no RS-485, no ADC inputs, no second 1-Wire bus, no RJ11 jacks.
 
@@ -32,11 +33,21 @@ From its schematics (V2 and V3), photos and [forum thread](https://community.hom
 
 **Never feed the VCC pin while the battery is still plugged into the meter.** The pin is connected to that battery, and a lithium cell that isn't rechargeable can leak or burst when charged.
 
+## Moving the battery
+
+Only if it becomes necessary. **Never fit R16 while the battery is still plugged into the meter:** the board would charge it.
+
+1. Unplug the 5 V and take the board out. The meter keeps running from its battery.
+2. Solder 0 Ω (0805) onto R16. Don't plug the board in yet.
+3. Have the battery's extension cable ready, so that the meter is without power for less than a minute.
+4. Unplug the battery from the meter. Then plug it into J3, plug the board onto the meter, and connect the 5 V.
+5. Add the `battery` source to the node.
+
 ## Proposed
 
 Drawn this way in the schematic.
 
-- **Meter supply:** BAT54C as above, about 3.1 V at the meter.
+- **Meter supply:** BAT54C as above, about 3.1 V at the meter, once R16 is fitted.
 - **A buffer between meter and ESP32** (74LVC2G34, one chip for both directions). Without 5 V, the meter's TX could otherwise feed the dead ESP32 through its pin and drain the backup battery. This type blocks current when it has no supply. Plus 1 kΩ in series on each line.
 - **Backup battery voltage** to IO0 through 2 × 1 MΩ and 100 nF, read by the existing `battery` source (`divider = 2.0`).
   - Kept although it's an extra: the meter can't notice an empty backup battery while the board powers it, and then the next power cut could kill it.
@@ -45,7 +56,7 @@ Drawn this way in the schematic.
   - Normally it sits in a phone charger. Plugged into a laptop, it flashes the node and shows its log, without opening the meter. The backup battery runs the meter meanwhile.
   - A USB-C socket would need its plug and cable bend inside the meter.
   - The battery gets a 2-pin plug, so the two can't be swapped.
-- **1-Wire pins:** 2 × 3 holes, 2.54 mm (3.3 V, data, GND, twice in parallel), so each sensor gets its own row. Solder the wires straight in, or fit angled pins: upright pins with plugs on them are too tall for the lid. 2.2 kΩ pull-up, 100 Ω and an SD05 ESD diode, as on the Pyromat board. Always powered, from the main 3.3 V.
+- **1-Wire plug J5:** 3-pin JST SH, the same type as J1 (1 = 3.3 V, 2 = data, 3 = GND). Both sensors are joined in its cable. 2.2 kΩ pull-up, 100 Ω and an SD05 ESD diode, as on the Pyromat board. Always powered, from the main 3.3 V. It replaced 2 × 3 pins on 2026-12-23: upright pins are too tall for the lid, and there are only about 7 mm between the board's bottom edge and the case wall, too little for plugs on angled pins.
 - **Antenna:** IPEX socket for the 868 MHz antenna, inside the plastic case, away from the meter's circuit board. If reception is bad, its cable can go out through a cable opening.
 - **From the Pyromat board:** ESP32-C6-WROOM-1U, SX1276 module, one RT9080, USB protection, status LED, BOOT button, 4 layers, 0805 parts.
 - **Left out too:** LM66200 (one supply only), second RT9080, RESET button (unplug the 5 V instead). The debug pins J3 shrink to three test pads: GND, TX, RX.
@@ -66,7 +77,7 @@ Drawn this way in the schematic.
 
 ### Meter connector
 
-Numbered as in `plan.md` (step 7b) and esphome-sensostar's photo. **Its schematics swap the two rows** (1↔2, 3↔4 and so on): check the footprint against the real meter before ordering.
+Numbered as in `plan.md` (step 7b) and esphome-sensostar's photo. **Its schematics swap the two rows** (1↔2, 3↔4 and so on). Our board follows the photo: 1 bottom right, 2 bottom left. `pcb\J4-pins.png` shows their photo, the user's meter and our J4 side by side, and the voltages measured on pins 3, 6 and 10 fit.
 
 | Meter pin | Connect to |
 |---|---|
@@ -80,27 +91,30 @@ The socket is soldered on top, and the meter's pins come through holes in the bo
 
 ## Schematic (2026-12-22)
 
-47 parts on two pages, "Power and meter" and "Node". The editor's netlist matches the separate list of all 32 nets. Its rule check gives one warning, about the library's IPEX socket, as on the other boards.
+48 parts on two pages, "Power and meter" and "Node". The editor's netlist matches the separate list of all 33 nets. Its rule check gives one warning, about the library's IPEX socket, as on the other boards.
 
 - **Designators:** U1 USB protection, U2 RT9080, U3 ESP32, U4 radio, U5 buffer. J1 USB cable, J2 antenna, J3 battery, J4 meter, J5 sensors. D2 is the BAT54C.
 - **R8 (100 kΩ)** keeps the line to the meter idle while the ESP32 boots.
+- **R16 (0 Ω), not fitted at first:** see "Moving the battery". Also printed on the bottom of the board.
 - **R7 (100 kΩ), not fitted:** a pull-up for the meter's TX. Not needed: with a module resistor on pin 10, TX idles at 3.17 V by itself (measured).
 - **J1 (JST SH):** 1 black GND, 2 red 5 V, 3 white D−, 4 green D+, the usual USB colours. Not every cable keeps to them: check with a multimeter before soldering. On a Qwiic cable, the same pins are black, red, blue, yellow. Never plug a Qwiic sensor into J1: it carries 5 V.
-- **J3:** takes the meter's original battery plug, a JST PH (2 mm). Pin 2 is plus, as printed on brambo123's board for the same battery. Check with a multimeter before the first use; the wrong way round, D2 blocks and nothing breaks.
+- **J3:** takes the meter's original battery plug, a JST PH (2 mm). Pin 2 is plus, as printed on brambo123's board for the same battery. That board uses the same plug type, and the user confirmed the 2 mm (2026-12-23). Check with a multimeter before the first use; the wrong way round, D2 blocks and nothing breaks.
 - **J4:** the 5 mm high socket from brambo123's part list.
 
 ### New parts
 
-At LCSC, stock checked on 2026-12-22. Still to choose: a JST SH cable with 4 wires for J1 (the user may have some), and the extension for the battery cable.
+At LCSC, stock checked on 2026-12-23. Still to choose: JST SH cables with 4 wires for J1 and 3 wires for J5 (the user may have some), and the extension for the battery cable.
 
 | Part | LCSC | Package | Stock | Pack | Price |
 |---|---|---|---|---|---|
-| Buffer SN74LVC2G34DBVR (TI) | C347589 | SOT-23-6 | 390 | 5 | $0.17 |
-| Double diode BAT54C (JSCJ) | C2135 | SOT-23 | 86,580 | 20 | $0.02 |
-| Meter socket HC-PM254-5.0H-2x6PS | C42163134 | SMD | 8,835 | 19 | $0.19 |
-| USB cable connector JST SM04B-SRSS-TB, side entry | C160404 | SMD, 1 mm pitch | 48,375 | 5 | $0.23 |
-| 56 kΩ | C17756 | 0805 | 168,500 | 100 | under $0.01 |
-| Battery connector JST S2B-PH-K-S, side entry | C173752 | through hole | 110,560 | 20 | $0.04 |
+| Buffer SN74LVC2G34DBVR (TI) | C347589 | SOT-23-6 | 330 | 5 | $0.17 |
+| Double diode BAT54C (JSCJ) | C2135 | SOT-23 | 86,260 | 20 | $0.02 |
+| Meter socket HC-PM254-5.0H-2x6PS | C42163134 | SMD | 8,702 | 19 | $0.19 |
+| USB cable connector JST SM04B-SRSS-TB, side entry | C160404 | SMD, 1 mm pitch | 48,535 | 5 | $0.23 |
+| Sensor connector JST SM03B-SRSS-TB, side entry | C160403 | SMD, 1 mm pitch | 28,695 | 5 | $0.19 |
+| 0 Ω for R16 | C17477 | 0805 | 2,508,100 | 100 | under $0.01 |
+| 56 kΩ | C17756 | 0805 | 162,400 | 100 | under $0.01 |
+| Battery connector JST S2B-PH-K-S, side entry | C173752 | through hole | 107,920 | 20 | $0.04 |
 
 ## Placement (2026-12-22)
 
@@ -112,6 +126,28 @@ The board is 27 × 56 mm, with a stepped outline. Positions are in mm from the b
 - **ESP32's ground pad:** it can't be soldered from below, because the radio is there. Espressif allows leaving it unsoldered; GND also goes through its pins.
 - **J4's footprint is changed** inside `PCB1` (`fix_footprints.py`): shorter pads, further out, so that the 1.02 mm holes for the meter's pins fit. Also 1.5 mm test points. After importing the schematic again, check that both are still there.
 - **Checked:** the editor's netlist still matches (32 nets), and its design check reports only the missing traces.
+
+## Routing (2026-12-23)
+
+Made by an own small router, `pcb\router.mjs`, because the editor's autorouter doesn't see pin holes. `manual.py` then checks every gap, hole and connection separately, and adds GND vias. The editor's design check finds 0 errors, and all 33 nets match the schematic.
+
+- **To repeat it:** `plan_routes.sh` computes, checks and draws the routes without the editor. `open.sh`, `reroute.sh` and `shut.sh` write them into the project. After that, open the project again before trusting the design check: right after writing, it reports connections as missing that aren't.
+- **Layers:** traces on top, inner 2 and bottom. Inner 1 is a solid GND plane without traces. The other three are filled with GND too.
+- **Widths:** 5 V 0.6 mm, main 3.3 V 0.5 mm, meter supply 0.4 mm, battery 0.3 mm, signals 0.2 mm, narrower only at small pins. At least 0.19 mm between copper of different nets.
+- **Antenna trace:** 12 mm on the bottom, 0.36 mm wide (50 Ω on the 7628 stackup), with no other trace below it on inner 2.
+- **Under the modules:** on the bottom, only stubs at the radio's pads. Under the ESP32, a few short links.
+- **Changed while routing:** J2 turned by 180°, which shortens the antenna trace. D3 and R15 swapped, so the 1-Wire line goes plug, diode, 100 Ω. C1 and D1 moved up by 0.3 mm. Neither affects the fit.
+- **Vias:** 184 at 0.3 / 0.6 mm, plus the 9 at the ESP32's ground pad. No other via sits in a pad.
+- **Labels:** R2 and R15 have theirs between their own pads, so the part covers it once soldered. The radio, J2 and C11 to C13 on the bottom have none, nor do U3 and J1. The pins of J1 and J5 are listed on the bottom.
+- **Pictures** in `pcb`: `routing-top.png`, `routing-inner1.png`, `routing-inner2.png` and `routing-bottom.png`.
+- **For the order:** 1.2 mm thick, 4 layers with the 7628 stackup, vias covered by solder mask ("tented").
+
+## Last check (2026-12-23)
+
+Everything once more before ordering, on the finished board file and on exported Gerber files, as for the Pyromat board. No errors in circuit or layout.
+
+- **Fixed: the text on the back** (board name, pins of J1 and J5, the warning about R16) would have been printed mirrored. Nothing else on the board changed.
+- **Meter socket J4:** its drawing confirms that it's open at the bottom, so the meter's pins can come in from below.
 
 ## Measured (2026-12-22)
 
@@ -139,6 +175,6 @@ Voltages on the meter connector: pin 3 against pin 2 is 3.1 V. Pin 6 (TX) agains
 
 ## Firmware
 
-- An entry in `boards.toml`, and the `heatmeter` node switched to it, with the `battery` source added.
-- Step 7c in `plan.md` (polling less often without flow) only saves the meter's battery. With this board, it's no longer needed.
+- An entry in `boards.toml`, and the `heatmeter` node switched to it, with the `battery` source added only once the battery sits on J3 (before that, J3 is empty and the reading means nothing).
+- Step 7c in `plan.md` (polling less often without flow) only saves the meter's battery. It stays useful while the battery is in the meter, and is no longer needed once the board powers the meter.
 - New values still come every 2 minutes. Getting them every 10 s needs a 15 kΩ resistor on the meter's second connector: left out, since LoRa packets don't go out that often.

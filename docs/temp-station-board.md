@@ -2,12 +2,12 @@
 
 A new battery board for a temp-station node: 3 1-Wire buses with DS18B20s, deep sleep, one 18650 cell. Ordered at JLCPCB and soldered by hand, like the Pyromat board. General part choices and the fixes from v1.0 are in `next-board.md`; this board reuses most of the Pyromat board (`pyromat-board.md`).
 
-## Status (2026-12-22)
+## Status (2026-12-23)
 
-The schematic is done, all parts are placed on a 92 × 33 mm board (see "Placement"), and the board is routed (2026-12-21, see "Routing"). On 2026-12-22 a sanity check of parts and schematic found one fault, in the reverse-polarity protection. It's fixed with Q3 and R22, on the board too. A second check, of placement and routing, added C18, C19 and a no-copper area at the cell's minus pin (see "Sanity check"). Next: the user reviews the routing, then Gerber files and the order list. Nothing is ordered yet.
+The schematic is done, all parts are placed on a 92 × 33 mm board (see "Placement"), and the board is routed (2026-12-21, see "Routing"). On 2026-12-22 a sanity check of parts and schematic found one fault, in the reverse-polarity protection. It's fixed with Q3 and R22, on the board too. A second check, of placement and routing, added C18, C19 and a no-copper area at the cell's minus pin (see "Sanity check"). On 2026-12-23 a last check before ordering found no errors in circuit or layout, only mirrored text on the back, which is fixed (see "Last check"). Next: the user reviews the routing, then Gerber files and the order list. Nothing is ordered yet.
 
 - **Tool and scripts:** EasyEDA Pro with its command line client, as for the Pyromat board. Scripts and pictures in `Documents\EasyEDA-Pro\Temp Node scripts`: `schematic`, and `pcb` for placement and routing. `pcb\open.sh` opens the project in a hidden window, `run.sh` writes the placement, `reroute.sh` the routing (always after `run.sh`), `shut.sh` closes it.
-- **Where to work:** the local project `Documents\EasyEDA-Pro\projects\Temp Node`. Backups: `Documents\EasyEDA-Pro-backup-2026-12-21` (before the first write), `Documents\EasyEDA-Pro\Temp Node backup before placement 2026-12-21` `… before routing 2026-12-21` `Temp Node backup before reverse-cell fix 2026-12-22` and `Temp Node backup before input caps 2026-12-22` (project and scripts each).
+- **Where to work:** the local project `Documents\EasyEDA-Pro\projects\Temp Node`. Backups: `Documents\EasyEDA-Pro-backup-2026-12-21` (before the first write), `Documents\EasyEDA-Pro\Temp Node backup before placement 2026-12-21` `… before routing 2026-12-21` `Temp Node backup before reverse-cell fix 2026-12-22` `… before input caps 2026-12-22` and `… before text fix 2026-12-23` (project and scripts each).
 - **Old drafts:** `TempNodeC6` and `ESP32-C6` have a charger but no battery protection, and USB can't power the board (see `next-board.md`). Don't copy them.
 - **LCSC stock and prices:** LCSC's product pages don't show them to a plain download, and EasyEDA's library has none. `https://wmsc.lcsc.com/ftps/wm/product/detail?productCode=<C number>` returns them as JSON (`stockNumber`, `minBuyNumber`, `productPriceList`).
 
@@ -86,22 +86,22 @@ Left out: the buck converter, CAN and the D-Sub.
 
 ## Parts
 
-**New for this board,** at LCSC (JLCPCB's parts supplier), stock and smallest pack checked on 2026-12-21. Check again before ordering.
+**New for this board,** at LCSC (JLCPCB's parts supplier), stock and smallest pack checked on 2026-12-23. Check again before ordering.
 
 | Part | LCSC | Package | Stock | Pack | Price |
 |---|---|---|---|---|---|
-| Charger MCP73831T-2ACI/OT | C424093 | SOT-23-5 | 15,034 | 1 | $0.77 |
-| Battery protection DW01A (PUOLOP) | C351410 | SOT-23-6 | 42,500 | 20 | $0.03 |
-| Dual MOSFET FS8205A (FUXINSEMI) | C908265 | SOT-23-6 | 46,630 | 10 | $0.07 |
-| P-MOSFET AO3401A (2 per board), JLCPCB Basic part | C15127 | SOT-23 | 1,173,150 | 5 | $0.08 |
-| 18650 holder MYOUNG BH-18650-A6AJ012 | C19184084 | through hole | 1,945 | 1 | $1.35 |
-| 1 MΩ (2 per board), JLCPCB Basic part | C17514 | 0805 | 741,400 | 100 | under $0.01 |
+| Charger MCP73831T-2ACI/OT | C424093 | SOT-23-5 | 15,779 | 1 | $0.77 |
+| Battery protection DW01A (PUOLOP) | C351410 | SOT-23-6 | 41,120 | 20 | $0.03 |
+| Dual MOSFET FS8205A (FUXINSEMI) | C908265 | SOT-23-6 | 46,520 | 10 | $0.07 |
+| P-MOSFET AO3401A (2 per board), JLCPCB Basic part | C15127 | SOT-23 | 1,122,260 | 5 | $0.08 |
+| 18650 holder MYOUNG BH-18650-A6AJ012 | C19184084 | through hole | 1,942 | 1 | $1.35 |
+| 1 MΩ (2 per board), JLCPCB Basic part | C17514 | 0805 | 699,100 | 100 | under $0.01 |
 
 - **Cost:** the smallest packs come to about $4 per first board. Each more board adds a holder ($1.35) and a charger ($0.77).
 - **FS8205A:** several different parts are sold under that name, with different pinouts. Take the pinout from the datasheet of exactly C908265, not from a TP4056 module.
 - **From the Pyromat board's order:** LM66200, RT9080 (2 per board), WS2812B-2020-V6, TS-1187A (2), USBLC6-2SC6, SD05 (4: 3 for 1-Wire, 1 for USB), 22 Ω (2), 100 Ω (4: 3 for 1-Wire, 1 for the DW01A), 10 kΩ and 22 µF. Ordered together, add this board's counts to the packs.
 - **Left over** (from v1.0 or bought before): ESP32-C6-WROOM-1U, SX1276 modules, 868 MHz and 2.4 GHz antennas, USB-C, plenty of RJ11 jacks (C189737, the same as on the daisy-chain board), green LED LTST-C193KGKT-5A (0603), and the resistors and capacitors below.
-- **Check the leftovers,** per board (counted on the schematic): 3 × 2.2 kΩ, 1 × 2.7 kΩ, 2 × 1 kΩ (charge LED, DW01A), 2 × 5.1 kΩ (USB-C), 3 × 100 kΩ (sensor supply EN, LED data, Q1's gate), 5 × 100 nF, 7 × 1 µF, 5 × 10 µF, 1 × 22 µF (0805).
+- **Check the leftovers,** per board (counted on the schematic): 3 × 2.2 kΩ, 1 × 2.7 kΩ, 2 × 1 kΩ (charge LED, DW01A), 2 × 5.1 kΩ (USB-C), 3 × 100 kΩ (sensor supply EN, LED data, Q1's gate), 5 × 100 nF, 6 × 1 µF, 6 × 10 µF (one of them as C17), 1 × 22 µF (0805).
 - **Other 18650 holders at LCSC:** BH-18650-A1AJ006 (C5290175, $0.70, 1,258 in stock) is cheaper, with a coil spring, but 18.2 mm tall and of PP, which isn't flame-retardant. BH-18650-B1BA002 (C2988620) is SMD only.
 
 ## Schematic (2026-12-21)
@@ -161,7 +161,7 @@ The board is 92 × 33 mm, seen from above with the plugs at the bottom. Position
 All routes are made by hand in `pcb\manual.py`, without the autorouter: it doesn't see through-hole pins and pegs, and this board has many. The script checks gaps, holes and that every net is complete before it writes anything. The editor's design check then finds no errors and no missing connections, and the netlist still matches the schematic (48 nets since 2026-12-22). After importing a changed schematic, close and open the project before trusting the design check: until then it reported 121 missing connections that weren't real.
 
 - **Layers:** short links at the parts on top, long runs left to right on inner 2, runs up and down on the bottom. Inner 1 is a solid GND plane without traces. The other three are filled with GND too.
-- **Widths:** cell plus 1.0 mm, VBAT and the main 3.3 V 0.5–0.8 mm, USB's 5 V 0.5–0.6 mm, sensor supply 0.3–0.4 mm, signals 0.2 mm. Narrower only right at U4's and U5's pins. At least 0.19 mm between copper of different nets.
+- **Widths:** cell plus 1.0 mm, VBAT and the main 3.3 V 0.5–0.8 mm, USB's 5 V 0.5–0.6 mm, sensor supply 0.3–0.4 mm, signals 0.2 mm. Narrower only right at U4's and U5's pins. At least 0.18 mm between copper of different nets.
 - **Protection parts sit in the path:** USB's 5 V reaches D1 before C1 and the charger, D+ and D− run straight through U3, and each 1-Wire line goes jack, diode, 100 Ω.
 - **Main 3.3 V:** from U5 on the bottom up to C9 and the ESP32, then along the top edge to the radio and the LED.
 - **Long, but harmless:** BAT_N to R22 (at Q1's gate) and VBAT to R5 run across the board on inner 2. They carry only µA.
@@ -187,9 +187,17 @@ Parts and schematic, checked against the datasheets of the DW01A, FS8205A, AO340
 
 - **Added: C18 and C19,** 1 µF at each LM66200 input. TI wants them close to the chip. The nearest capacitors were 24 mm (USB) and 29 mm (cell) of trace away.
 - **Added: the no-copper area at the cell's minus pin.** Only the plus pin had one.
-- **Everything else is fine:** the holder's pins and pegs match its drawing, and no through-hole pin sits under it. The footprints of the ESP32, radio and USB-C weren't checked against datasheets.
+- **Everything else is fine:** the holder's pins and pegs match its drawing, and no through-hole pin sits under it. The footprints of the ESP32, radio and USB-C were checked against their drawings on 2026-12-23.
 - **When soldering:** the holder's minus pad is only 0.43 mm from Q2's GND pad, and a solder bridge there bypasses the protection: check it before putting a cell in. Keep the solder on the bare square under the ESP32 flat, or the holder won't sit flush.
 - **Standoffs:** at most 6 mm wide, because the holder starts 3.55 mm from the hole centres.
+
+## Last check (2026-12-23)
+
+Everything once more before ordering, on the finished board file and on exported Gerber files, as for the Pyromat board. No errors in circuit or layout.
+
+- **Fixed: the text on the back** (board name and date) would have been printed mirrored. Nothing else on the board changed.
+- **C17: solder 10 µF instead of 1 µF,** for the same reason as C19 on the Pyromat board. Same footprint. The schematic still says 1 µF.
+- **JLCPCB may ask about the holes for plastic pegs** (cell holder, RJ11, USB-C): GND copper ends 0.15 mm from them, and they want 0.2 mm. Harmless, they may trim it.
 
 ## Battery life, rough
 

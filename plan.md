@@ -53,7 +53,7 @@ A custom ESP32-C6 battery board for a deep-sleep temp station: 3 1-Wire buses, o
 
 ## 9c. New heat meter board
 
-A custom ESP32-C6 board for the `heatmeter` node, inside the meter: external 5 V, which also powers the meter, with the battery as backup. Status, decisions and what to measure: `docs/heatmeter-board.md`. If it gets built, step 7c isn't needed.
+A custom ESP32-C6 board for the `heatmeter` node, inside the meter: external 5 V. The meter keeps its own battery at first; later the board can power it too, with the battery as backup. Status, decisions and what to measure: `docs/heatmeter-board.md`. Step 7c isn't needed once the board powers the meter.
 
 **Check:** the node sends the meter's values, and the meter keeps running with the 5 V unplugged.
 

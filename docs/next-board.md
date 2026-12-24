@@ -23,7 +23,7 @@ Wish list for one compact, general-purpose node board that replaces `SensorNodeC
   - Made by a second RT9080 (see below): EN on IO1, with 100 kΩ to GND so the rail is off by default. When off, it pulls its output to GND, so the sensors really reset.
   - Needs new firmware: a pin in `boards.toml`, and `lp-tempsense` has to switch it.
 - **Main 3.3 V: RT9080-33GJ5** (LCSC C841192), EN tied to VIN. It replaces the NCP167, whose 1 × 1 mm package is barely solderable by hand.
-  - TSOT-23-5 with visible legs, 600 mA, 2 µA idle current (NCP167: about 10 µA), VIN up to 5.5 V. 1 µF at the input and the output.
+  - TSOT-23-5 with visible legs, 600 mA, 2 µA idle current (NCP167: about 10 µA), VIN up to 5.5 V. 1 µF at the input. The output needs at least 1 µF even after tolerances: fit 10 µF.
 - **Status LED: NeoPixel WS2812B-2020-V6** (LCSC C52917434), 2.2 × 2.0 mm, with solder pads on its outer edge.
   - It must be the V6: it runs from 3.3 V and draws under 1 µA when dark. Most others need at least 3.5 V, and many draw 0.5–1 mA all the time.
   - On the main 3.3 V with 100 nF, data on IO15 with 100 kΩ to GND, so it stays quiet in deep sleep. DO stays open.
@@ -86,7 +86,7 @@ In the EasyEDA project `ESP32-C6`:
 - USB can only power the board through R11 (100 kΩ), so it wouldn't run from USB.
 - The charger's supply net isn't connected to the USB input.
 
-The LM66200 from v1.0 can replace Q1, D2 and R11: it picks the higher input, so USB when plugged in, otherwise the battery.
+The LM66200 from v1.0 can replace Q1, D2 and R11: it picks the higher input, so USB when plugged in, otherwise the battery. It needs 1 µF close to each input.
 
 ## More ideas
 

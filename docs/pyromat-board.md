@@ -2,14 +2,14 @@
 
 A new board for the Pyromat gateway, ordered at JLCPCB and soldered by hand. General part choices and the fixes from v1.0 are in `next-board.md`.
 
-## Status (2026-12-22)
+## Status (2026-12-23)
 
-The schematic is approved, all parts are placed, and the board is routed (2026-12-20, see "Routing"). On 2026-12-21 it got J6 and J7, holes for later RS-485 and RS-232 adapters, and was routed again (see "RS-485 and RS-232 headers"). The user's reviews changed the buttons, the space at USB-C and the WROOM's ground pad, and made the board smaller. A sanity check against the datasheets found no circuit errors; it moved three capacitors, added R16 and added routing notes (see "Sanity check"). On 2026-12-22 a check of placement and routing found nothing that must change; a second 3.3 V path to the ESP32 and a second ground via at U2 were added. Next: the user reviews the routing, then Gerber files and the order list. Nothing is ordered yet.
+The schematic is approved, all parts are placed, and the board is routed (2026-12-20, see "Routing"). On 2026-12-21 it got J6 and J7, holes for later RS-485 and RS-232 adapters, and was routed again (see "RS-485 and RS-232 headers"). The user's reviews changed the buttons, the space at USB-C and the WROOM's ground pad, and made the board smaller. A sanity check against the datasheets found no circuit errors; it moved three capacitors, added R16 and added routing notes (see "Sanity check"). On 2026-12-22 a check of placement and routing found nothing that must change; a second 3.3 V path to the ESP32 and a second ground via at U2 were added. On 2026-12-23 a last check before ordering found no errors either, and added C21 and C22 at the power switch (see "Last check"). Next: the user reviews the routing, then Gerber files and the order list. Nothing is ordered yet.
 
-- **Tool:** EasyEDA Pro 4.1.128 with its command line client (`easyeda-pro`, guide: https://prodocs.easyeda.com/docs/cli-for-ai.md). Drawing a schematic, placement, autorouting, the rule checks, the netlist export and pictures (also in 3D) work. Gerber export is untested.
-- **Where to work:** the local project `Documents\EasyEDA-Pro\projects\Pyromat Node`, with the editor in half-offline mode. Never in `SensorNodeC6`. Backups: `Documents\EasyEDA-Pro-backup-2026-12-20` (before the first write), `Documents\EasyEDA-Pro\Pyromat Node backup before routing 2026-12-20`, `Documents\EasyEDA-Pro\Pyromat Node backup before RS-485 2026-12-21` `… before RS-232 2026-12-21` and `… before 3V3 strip 2026-12-22` (project and scripts each).
-- **Scripts:** `Documents\EasyEDA-Pro\Pyromat Node scripts`. `pcb\layout.py` holds all positions. `pcb\open.sh`, `run.sh` and `shut.sh` open the project, write the layout with checks and a picture, and close it. `pcb\reroute.sh` routes the whole board again in the open project: hand routes from `manual.py`, autorouter settings from `route.py`, then via cleanup, pours, labels and the design check.
-- **Pictures:** in the same `pcb` folder: `placement.png` and `placement-3d.png`; `routing-top.png`, `routing-inner1.png`, `routing-inner2.png` and `routing-bottom.png` from the editor; `route-top.png` and `route-bottom.png` drawn by script, with the pads; `j6-top.png`, `j6-bottom.png`, `j7-top.png` and `j7-bottom.png`, close-ups of the headers.
+- **Tool:** EasyEDA Pro 4.1.128 with its command line client (`easyeda-pro`, guide: https://prodocs.easyeda.com/docs/cli-for-ai.md). Drawing a schematic, placement, autorouting, the rule checks, the netlist export, pictures (also in 3D) and the Gerber export work.
+- **Where to work:** the local project `Documents\EasyEDA-Pro\projects\Pyromat Node`, with the editor in half-offline mode. Never in `SensorNodeC6`. Backups: `Documents\EasyEDA-Pro-backup-2026-12-20` (before the first write), `Documents\EasyEDA-Pro\Pyromat Node backup before routing 2026-12-20`, `Documents\EasyEDA-Pro\Pyromat Node backup before RS-485 2026-12-21` `… before RS-232 2026-12-21` `… before 3V3 strip 2026-12-22` and `… before input caps 2026-12-23` (project and scripts each).
+- **Scripts:** `Documents\EasyEDA-Pro\Pyromat Node scripts`. `pcb\layout.py` holds all positions. `pcb\open.sh`, `run.sh` and `shut.sh` open the project, write the layout with checks and a picture, and close it. `pcb\reroute.sh` routes the whole board again in the open project: hand routes from `manual.py`, autorouter settings from `route.py`, then via cleanup, pours, labels and the design check. C21 and C22 came later, with `schematic\add_caps.js` and `pcb\add_caps.sh`, which leave all other traces alone. `reroute.sh` routes everything anew, so all checks would have to be repeated after it.
+- **Pictures:** in the same `pcb` folder: `preview.png` (all parts and connections) and `placement-3d.png`; `routing-top.png`, `routing-inner1.png`, `routing-inner2.png` and `routing-bottom.png` from the editor; `route-top.png` and `route-bottom.png` drawn by script, with the pads; `j6-top.png`, `j6-bottom.png`, `j7-top.png`, `j7-bottom.png` and `zoom-u4.png`, close-ups of the headers and the power switch.
 - **What to reuse:** only `SensorNodeC6` was ever built. USB flashing works, LoRa probably too; 1-Wire is untested. The buck converter of the old Eder and Pyromat designs was never built.
 
 Steps, each reviewed by the user before the next:
@@ -69,7 +69,7 @@ The board is 66 × 53 mm, seen from above with the D-Sub at the bottom. Free spa
   - Closed, against wood-ash dust.
   - The parts are rated for 85 °C around them: check once at full fire that the spot behind the boiler stays well below, say under 60 °C.
   - EasyEDA has no 3D model of the WROOM: add its height by hand.
-- **Capacitors at their pins:** C15 (EN) sits about 3 mm from the EN pin, against random resets. C10 sits right at U5's input.
+- **Capacitors at their pins:** C15 (EN) sits about 3 mm from the EN pin, against random resets. C10 sits right at U5's input, C21 and C22 at U4's two inputs.
 - **USB-C:** at least 2 mm free between its pads and the next parts, for the soldering iron.
 - **WROOM ground pad:** a via (0.4 mm hole) in each of its 9 small pads, and a 3.6 mm bare copper square below them on the bottom. Heat the square and feed solder there with flux: it runs up through the vias. It heats slowly, because the ground plane takes the heat.
 - **Checked:** the editor's netlist still matches the plan (40 nets), and its design check reported only the missing traces.
@@ -77,7 +77,7 @@ The board is 66 × 53 mm, seen from above with the D-Sub at the bottom. Free spa
 - **Changed footprints,** only inside `PCB1` (`fix_footprints.py`): USB-C pads 0.4 mm longer, test points 1.5 mm instead of 0.5 mm. After importing the schematic again, check that they're still there.
 - **No room for the ESP32-C6-WROOM-1 (built-in antenna):** the user has enough WROOM-1U modules, and DigiKey sells them too.
 
-## Routing (2026-12-20, again 2026-12-21, additions 2026-12-22)
+## Routing (2026-12-20, again 2026-12-21, additions 2026-12-22 and 2026-12-23)
 
 The critical parts are routed by hand (in `manual.py`), the rest by EasyEDA's autorouter around them. The design check finds no errors and no missing connections, and the netlist still matches the plan (45 nets).
 
@@ -90,7 +90,7 @@ The critical parts are routed by hand (in `manual.py`), the rest by EasyEDA's au
 - **Under U6 and U7:** no traces on the top layer (keep-out areas). The USB-C body has none on any layer.
 - **LoRa's SPI traces** cross between U6 and U7 with short hops to the bottom.
 - **Antenna trace** from U7 to J4: straight, about 1.5 mm between the pads, 14 mil wide (50 Ω on the JLC04161H-7628 stackup), with GND all around.
-- **Vias:** 179, all 0.3 / 0.6 mm except the 9 in U6's ground pad (0.4 / 0.7 mm). 118 are GND: at the GND pads, plus stitching vias about every 5 mm, which tie the outer GND areas to the plane. None sit in a pad, except the 9 in U6's ground pad.
+- **Vias:** 182, all 0.3 / 0.6 mm except the 9 in U6's ground pad (0.4 / 0.7 mm). 120 are GND: at the GND pads, plus stitching vias about every 5 mm, which tie the outer GND areas to the plane. None sit in a pad, except the 9 in U6's ground pad.
 - **Thermal reliefs (spokes, 0.25 mm)** on every GND pad in a GND area, through-hole pins included (D-Sub pin 3, RJ11, USB-C shell, J3, J6, J7). Otherwise the copper takes the iron's heat and the joints come out cold.
 - **Regulators (U5, U8):** GND copper around them for the heat.
 - **Labels** placed again, clear of the vias. Only C5, C8, C12, R9 and SW2 print over one: there was no other spot next to their part.
@@ -100,6 +100,7 @@ For the order:
 
 - **Vias tented** (covered by solder mask): vias sit about 0.5 mm from the USB-C pads, and solder must not run into them. Not plugged or filled: the solder for U6's ground pad has to flow through its vias.
 - **Stackup:** the editor still has its default layer thicknesses. They don't go into the Gerber files, but choose JLC04161H-7628 ("Specify Stackup") when ordering: the antenna trace's width assumes it. JLCPCB's pages name no surcharge for it (checked 2026-12-20), and their "no requirement" 4-layer stackup lists the same layers. Confirm in the quote.
+- **Preview:** check that it shows 4 copper layers (top, inner 1, inner 2, bottom). Thickness 1.6 mm.
 
 The autorouter doesn't see through-hole pins or mounting holes, and puts vias into large SMD pads. So `reroute.sh` routes those spots by hand and deletes such vias (`padvias.py`), and the design check must pass after every run.
 
@@ -135,8 +136,17 @@ Checked against the datasheets of the LMR51610, TCAN3413, LM66200, ESP32-C6 and 
 
 The library footprints were compared with the manufacturers' drawings: pad positions, pin order and pin names. No errors found.
 
-- **Same footprint as on the built v1.0:** WROOM, SX1276, USB-C (pads only made longer), RJ11, IPEX, LM66200, SMAJ33A. For the WROOM, USB-C and IPEX, that is the only check.
+- **Same footprint as on the built v1.0:** WROOM, SX1276, USB-C (pads only made longer), RJ11, IPEX, LM66200, SMAJ33A. The WROOM, USB-C and IPEX were compared with their drawings on 2026-12-23.
 - **D3 and D4 (SD05):** the library numbers the pins the other way round than the datasheet (there, pin 1 is the cathode), but the wiring and the printed bar are right. Go by the cathode, not the pin number: it belongs at the bar, on VBUS (D3) and the 1-Wire line (D4). The datasheet's picture shows no mark on the part: if there is none, find the cathode with a multimeter's diode test. Backwards, D3 shorts the USB supply and D4 the 1-Wire line.
+
+## Last check (2026-12-23)
+
+Everything once more before ordering, this time on the finished board file and on exported Gerber files: circuit, pins, nets, footprints, gaps, holes and GND areas. No errors found.
+
+- **Added: C21 and C22,** 1 µF at each input of the power switch U4, as on the temp-station board. TI wants them close to the chip. The nearest capacitors were 13 mm (converter) and 25 mm (USB) away, now they're about 2 mm away.
+- **C19: solder 10 µF instead of 1 µF.** The regulator U8 needs at least 1 µF at its output even after tolerances, and a 1 µF capacitor can fall below that. Same footprint. The schematic still says 1 µF.
+- **Printed pin numbers at the D-Sub** stand upside down: with the D-Sub at the bottom, the 9 looks like a 6. Pin 9 (24 V) is the left one in the row of four.
+- **JLCPCB may ask about the holes for plastic pegs** (RJ11, USB-C). GND copper ends 0.15 mm from them, and they want 0.2 mm. It's harmless, because only GND is there: they may trim it.
 
 ## Decided
 
@@ -159,34 +169,36 @@ The library footprints were compared with the manufacturers' drawings: pad posit
 
 **Left over** (from v1.0 or bought before): ESP32-C6-WROOM-1U, SX1276 modules, USB-C, plenty of RJ11 jacks, resistors and capacitors, 868 MHz and 2.4 GHz antennas. Plenty of IPEX sockets, but only one LM66200: enough for the first board.
 
-**To order at LCSC** (JLCPCB's parts supplier), stock and smallest pack checked on 2026-12-20. Check again before ordering.
+**To order at LCSC** (JLCPCB's parts supplier), stock and smallest pack checked on 2026-12-23. Check again before ordering.
 
 | Part | LCSC | Package | Stock | Pack |
 |---|---|---|---|---|
-| Buck converter LMR51610XDBVR | C20539658 | SOT-23-6 | 24,587 | 1 |
+| Buck converter LMR51610XDBVR | C20539658 | SOT-23-6 | 3,807 | 1 |
 | Coil 33 µH, 2 A (YSPI0630A-330M) | C497874 | 7.1 × 6.6 mm | 7,060 | 5 |
-| Input capacitor 4.7 µF, 100 V | C697607 | 1210 | 37,460 | 5 |
-| Capacitor 22 µF, 25 V (converter output, and next to the ESP32) | C6119968 | 1206 | 200,470 | 10 |
-| Feedback resistor 22.1 kΩ | C17552 | 0805 | 8,800 | 100 |
-| Resettable fuse 0.2 A, 60 V | C47753339 | 1210 | 78,340 | 10 |
-| Surge diode SMAJ33A | C86820 | SMA | 17,540 | 10 |
-| CAN transceiver TCAN3413DR | C22433320 | SOIC-8 | 2,170 | 1 |
-| CAN ESD diode NUP2105LT1G | C14486 | SOT-23 | 204,840 | 10 |
-| D-Sub 9 socket, right angle (DS1037-09FNAKT74-0CC) | C75749 | through hole | 6,895 | 1 |
-| Power switch LM66200DRLR | C3235556 | SOT-583 | 37,355 | 5 |
-| 3.3 V regulator RT9080-33GJ5 (2 per board) | C841192 | TSOT-23-5 | 4,310 | 5 |
-| LED WS2812B-2020-V6 | C52917434 | 2 × 2 mm | 929,870 | 5 |
-| Button XKB TS-1187A-B-A-B (2 per board), JLCPCB Basic part | C318884 | 5.1 × 5.1 mm | 1,293,540 | 20 |
-| USB ESD protection USBLC6-2SC6 | C7519 | SOT-23-6 | 36,885 | 5 |
-| ESD diode SD05 (1-Wire and USB supply) | C502527 | SOD-323 | 701,780 | 20 |
-| Capacitor 100 nF, 100 V (2 per board) | C28233 | 0805 | 1,078,490 | 10 |
-| 10 kΩ (3 per board) | C17414 | 0805 | 25,641,900 | 100 |
-| 0 Ω (R16), JLCPCB Basic part | C17477 | 0805 | 2,688,100 | 100 |
-| 100 Ω, 22 Ω (2 per board) | C17408, C17561 | 0805 | over 400,000 each | 100 |
+| Input capacitor 4.7 µF, 100 V | C697607 | 1210 | 84,860 | 5 |
+| Capacitor 22 µF, 25 V (converter output, and next to the ESP32) | C6119968 | 1206 | 186,640 | 10 |
+| Feedback resistor 22.1 kΩ | C17552 | 0805 | 8,500 | 100 |
+| Resettable fuse 0.2 A, 60 V | C47753339 | 1210 | 78,290 | 10 |
+| Surge diode SMAJ33A | C86820 | SMA | 17,480 | 10 |
+| CAN transceiver TCAN3413DR | C22433320 | SOIC-8 | 1,093 | 1 |
+| CAN ESD diode NUP2105LT1G | C14486 | SOT-23 | 194,200 | 10 |
+| D-Sub 9 socket, right angle (DS1037-09FNAKT74-0CC) | C75749 | through hole | 6,990 | 1 |
+| Power switch LM66200DRLR | C3235556 | SOT-583 | 36,775 | 5 |
+| 3.3 V regulator RT9080-33GJ5 (2 per board) | C841192 | TSOT-23-5 | 3,660 | 5 |
+| LED WS2812B-2020-V6 | C52917434 | 2 × 2 mm | 916,635 | 5 |
+| Button XKB TS-1187A-B-A-B (2 per board), JLCPCB Basic part | C318884 | 5.1 × 5.1 mm | 313,640 | 20 |
+| USB ESD protection USBLC6-2SC6 | C7519 | SOT-23-6 | 39,645 | 5 |
+| ESD diode SD05 (1-Wire and USB supply) | C502527 | SOD-323 | 639,280 | 20 |
+| Capacitor 100 nF, 100 V (2 per board) | C28233 | 0805 | 945,670 | 10 |
+| 10 kΩ (3 per board) | C17414 | 0805 | 24,706,900 | 100 |
+| 0 Ω (R16), JLCPCB Basic part | C17477 | 0805 | 2,508,100 | 100 |
+| 100 Ω, 22 Ω (2 per board) | C17408, C17561 | 0805 | over 370,000 each | 100 |
 
+- **Order soon:** within three days, the stock of the converter fell from 24,587 to 3,807, and that of the CAN transceiver from 2,170 to 1,093.
+- **For all three new boards together** (this one, `temp-station-board.md`, `heatmeter-board.md`), one set takes 5 RT9080 and 2 LM66200. A pack of 5 RT9080 leaves no spare: take two.
 - **Cost (LCSC prices on 2026-12-20, before shipping and VAT):** the smallest packs of the parts above come to about $10.60 without the LM66200, which is $1.90 for 5. One spare each of the three parts sold singly (converter, transceiver, D-Sub) adds about $2.10. The 2.4 GHz antenna is left over, so it's no longer on the list (it was KH-FPC2.4G-1.13IPEX-240, C4943394, $0.66).
-- **Check the leftovers:** per board 3 × 100 kΩ, 1 × 18 kΩ, 1 × 2.2 kΩ, 2 × 5.1 kΩ, 6 × 100 nF, 5 × 1 µF, 3 × 10 µF, 1 × 22 µF (0805).
-- **Scarce leftovers:** LCSC has no ESP32-C6-WROOM-1U at all, and only 76 of the SX1276 module (C718834, about $8). Other leftovers are in stock there (RJ11 jack C189737: 860).
+- **Check the leftovers:** per board 3 × 100 kΩ, 1 × 18 kΩ, 1 × 2.2 kΩ, 2 × 5.1 kΩ, 6 × 100 nF, 6 × 1 µF, 4 × 10 µF (one of them as C19), 1 × 22 µF (0805).
+- **Scarce leftovers:** LCSC has no ESP32-C6-WROOM-1U at all, and only 71 of the SX1276 module (C718834, about $8). Other leftovers are in stock there (RJ11 jack C189737: 650).
 - **If the WROOM-1U runs out:** buy it elsewhere (DigiKey has the N4 and N8). The WROOM-1 with built-in antenna no longer fits the board.
 
 ## Measured (2026-12-20)
