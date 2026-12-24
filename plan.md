@@ -57,6 +57,12 @@ A custom ESP32-C6 board for the `heatmeter` node, inside the meter: external 5 V
 
 **Check:** the node sends the meter's values, and the meter keeps running with the 5 V unplugged.
 
+## 9d. Eder gateway on a spare Pyromat board
+
+A second Pyromat board without its CAN parts, inside the Eder's panel housing, with a small receiver on J7. It replaces the FeatherS3 in `eder-gateway`. Status, wiring and what to measure: `docs/eder-board.md`. If it doesn't fit, it needs a board of its own.
+
+**Check:** the new board sends the same values as the old one, and keeps doing so after the Eder's power was off and on again.
+
 ## 10. Debug mode over Wi-Fi
 
 Troubleshoot and update a node from a phone or laptop browser. How it behaves: "Debug mode" in `ARCHITECTURE.md`. In this order:

@@ -194,8 +194,8 @@ Everything once more before ordering, this time on the finished board file and o
 | 0 Ω (R16), JLCPCB Basic part | C17477 | 0805 | 2,508,100 | 100 |
 | 100 Ω, 22 Ω (2 per board) | C17408, C17561 | 0805 | over 370,000 each | 100 |
 
-- **Order soon:** within three days, the stock of the converter fell from 24,587 to 3,807, and that of the CAN transceiver from 2,170 to 1,093.
-- **For all three new boards together** (this one, `temp-station-board.md`, `heatmeter-board.md`), one set takes 5 RT9080 and 2 LM66200. A pack of 5 RT9080 leaves no spare: take two.
+- **Order soon:** within three days, the stock of the converter fell from 24,587 to 3,807, and that of the CAN transceiver from 2,170 to 1,093. On 2026-12-24 only 2,252 converters were left.
+- **For all three new boards together** (this one, `temp-station-board.md`, `heatmeter-board.md`), one set takes 5 RT9080 and 2 LM66200. A pack of 5 RT9080 leaves no spare: take two. A second Pyromat board for the Eder (`eder-board.md`) takes 1 more LM66200, 1 or 2 more RT9080, and one more of everything else except the CAN parts.
 - **Cost (LCSC prices on 2026-12-20, before shipping and VAT):** the smallest packs of the parts above come to about $10.60 without the LM66200, which is $1.90 for 5. One spare each of the three parts sold singly (converter, transceiver, D-Sub) adds about $2.10. The 2.4 GHz antenna is left over, so it's no longer on the list (it was KH-FPC2.4G-1.13IPEX-240, C4943394, $0.66).
 - **Check the leftovers:** per board 3 × 100 kΩ, 1 × 18 kΩ, 1 × 2.2 kΩ, 2 × 5.1 kΩ, 6 × 100 nF, 6 × 1 µF, 4 × 10 µF (one of them as C19), 1 × 22 µF (0805).
 - **Scarce leftovers:** LCSC has no ESP32-C6-WROOM-1U at all, and only 71 of the SX1276 module (C718834, about $8). Other leftovers are in stock there (RJ11 jack C189737: 650).
