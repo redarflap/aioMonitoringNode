@@ -1,6 +1,7 @@
 # Hardware: board name -> chip, radio chip, pin numbers and the battery divider.
 # Each source adds its own pins (UART, ...) when it gets ported.
 # `onewire` lists one GPIO per 1-Wire bus; each bus needs a 4.7 kOhm pull-up to 3.3 V.
+# `onewire_power` switches the buses' supply, high = on; only for boards that can switch it off.
 # `uart` is a UART: the node listens on `rx` (eder), and heatmeter also sends on `tx`.
 # `can` are the pins to a CAN transceiver (pyromat).
 # A device's pins are decided right before it gets flashed; until then they may be placeholders.

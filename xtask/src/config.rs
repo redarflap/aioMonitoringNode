@@ -29,6 +29,10 @@ pub struct Board {
     /// needs a 4.7 kΩ pull-up to 3.3 V. Boards without 1-Wire leave it out.
     #[serde(default)]
     pub onewire: Vec<u8>,
+    /// The GPIO that switches the power supply of the 1-Wire buses, pull-ups
+    /// included: high = on. Boards whose sensors always have power leave it
+    /// out.
+    pub onewire_power: Option<u8>,
     /// A UART to a device: the Eder (only `rx`) or the heat meter (`rx` and
     /// `tx`). Boards without one leave it out.
     pub uart: Option<UartPins>,
@@ -51,6 +55,9 @@ impl Board {
         }
         for (bus, &gpio) in self.onewire.iter().enumerate() {
             pins.push((format!("onewire.{bus}"), gpio));
+        }
+        if let Some(gpio) = self.onewire_power {
+            pins.push(("onewire_power".to_string(), gpio));
         }
         if let Some(uart) = &self.uart {
             pins.push(("uart.rx".to_string(), uart.rx));

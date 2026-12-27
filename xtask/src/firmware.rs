@@ -158,7 +158,8 @@ fn thresholds(fields: &[Field], overrides: &BTreeMap<String, u32>) -> String {
 /// `firmware/node/src/config.rs`. `lora.sck = 6` becomes `AIO_PIN_LORA_SCK=6`,
 /// `tcxo_mv = 1800` becomes `AIO_TCXO_MV=1800`, `battery.divider = 2.0` becomes
 /// `AIO_BATTERY_DIVIDER_PERMILLE=2000`, so the firmware only does integer math.
-/// The 1-Wire buses become one list, `onewire = [3, 4]` `AIO_PIN_ONEWIRE=3,4`.
+/// The 1-Wire buses become one list, `onewire = [3, 4]` `AIO_PIN_ONEWIRE=3,4`;
+/// `onewire_power = 1` becomes `AIO_PIN_ONEWIRE_POWER=1`.
 /// What the board doesn't have (like `busy` on an SX127x board) isn't exported.
 fn board_env(board: &Board) -> BTreeMap<String, String> {
     let mut env: BTreeMap<String, String> = board
@@ -378,6 +379,23 @@ mod tests {
         let env = board_env(&board);
         assert_eq!(env["AIO_PIN_ONEWIRE"], "3,4");
         assert!(!env.keys().any(|var| var.starts_with("AIO_PIN_ONEWIRE_")));
+    }
+
+    #[test]
+    fn onewire_power_becomes_env_var() {
+        let board: Board = toml::from_str(
+            r#"
+            chip = "esp32c6"
+            radio = "sx127x"
+            lora = { sck = 6, mosi = 7, miso = 2, cs = 18, rst = 19 }
+            onewire = [3, 4]
+            onewire_power = 1
+            "#,
+        )
+        .unwrap();
+        let env = board_env(&board);
+        assert_eq!(env["AIO_PIN_ONEWIRE"], "3,4");
+        assert_eq!(env["AIO_PIN_ONEWIRE_POWER"], "1");
     }
 
     #[test]

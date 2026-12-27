@@ -123,7 +123,11 @@ fn check() -> Result<(), String> {
             );
         }
         if !board.onewire.is_empty() {
-            println!("    onewire: {:?}", board.onewire);
+            print!("    onewire: {:?}", board.onewire);
+            if let Some(gpio) = board.onewire_power {
+                print!(", power={gpio}");
+            }
+            println!();
         }
         if let Some(uart) = &board.uart {
             match uart.tx {

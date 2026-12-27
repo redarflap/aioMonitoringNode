@@ -42,6 +42,7 @@ pub fn run(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Result<(), St
         errors.extend(tcxo_matches_radio(name, board));
         errors.extend(battery_on_adc1(name, board));
         errors.extend(divider_at_least_one(name, board));
+        errors.extend(onewire_power_needs_onewire(name, board));
         warnings.extend(strapping_pins(name, board));
     }
 
@@ -228,7 +229,8 @@ fn no_battery_thresholds_in_deep_sleep(nodes: &NodesFile) -> Vec<String> {
 }
 
 /// On a `deep-sleep` node, the coprocessor polls the DS18B20s, so every 1-Wire
-/// pin of its board must be one the coprocessor can drive.
+/// pin of its board, and the pin that switches the buses' power, must be one
+/// the coprocessor can drive.
 fn deep_sleep_onewire_on_lp_pins(
     boards: &BTreeMap<String, Board>,
     nodes: &NodesFile,
@@ -243,10 +245,10 @@ fn deep_sleep_onewire_on_lp_pins(
             continue;
         };
         let lp = board.chip.lp_pins();
-        for (bus, &gpio) in board.onewire.iter().enumerate() {
-            if !lp.contains(&gpio) {
+        for (pin, gpio) in board.pins() {
+            if pin.starts_with("onewire") && !lp.contains(&gpio) {
                 errors.push(format!(
-                    "node `{name}`: onewire.{bus} of board `{}` is GPIO {gpio}, but on a \
+                    "node `{name}`: {pin} of board `{}` is GPIO {gpio}, but on a \
                      deep-sleep node the coprocessor drives the 1-Wire buses, and on the {:?} \
                      it reaches only GPIO {} to {}",
                     node.board,
@@ -562,6 +564,18 @@ fn divider_at_least_one(name: &str, board: &Board) -> Vec<String> {
             battery.divider
         )],
         _ => Vec::new(),
+    }
+}
+
+/// `onewire_power` switches the 1-Wire buses' power, so the board has buses.
+fn onewire_power_needs_onewire(name: &str, board: &Board) -> Vec<String> {
+    if board.onewire_power.is_some() && board.onewire.is_empty() {
+        vec![format!(
+            "board `{name}`: onewire_power switches the power of the 1-Wire buses, \
+             but the board has no `onewire` pins"
+        )]
+    } else {
+        Vec::new()
     }
 }
 
@@ -936,6 +950,7 @@ mod tests {
             radio = "sx127x"
             lora = { sck = 16, mosi = 17, miso = 18, cs = 19, rst = 20 }
             onewire = [0, 7, 8]
+            onewire_power = 9
 
             [s3]
             chip = "esp32s3"
@@ -960,10 +975,43 @@ mod tests {
                 "node `c6-sleep`: onewire.2 of board `c6` is GPIO 8, but on a deep-sleep node \
                  the coprocessor drives the 1-Wire buses, and on the Esp32c6 it reaches only \
                  GPIO 0 to 7",
+                "node `c6-sleep`: onewire_power of board `c6` is GPIO 9, but on a deep-sleep node \
+                 the coprocessor drives the 1-Wire buses, and on the Esp32c6 it reaches only \
+                 GPIO 0 to 7",
                 "node `s3-sleep`: onewire.1 of board `s3` is GPIO 38, but on a deep-sleep node \
                  the coprocessor drives the 1-Wire buses, and on the Esp32s3 it reaches only \
                  GPIO 0 to 21",
             ]
+        );
+    }
+
+    #[test]
+    fn onewire_power_without_buses() {
+        let with = |onewire: &str| {
+            board(&format!(
+                r#"
+                chip = "esp32c6"
+                radio = "sx127x"
+                lora = {{ sck = 20, mosi = 19, miso = 18, cs = 21, rst = 22 }}
+                {onewire}
+                "#
+            ))
+        };
+        let good = with("onewire = [2]\nonewire_power = 1");
+        assert!(onewire_power_needs_onewire("test", &good).is_empty());
+        let bad = with("onewire_power = 1");
+        assert_eq!(
+            onewire_power_needs_onewire("test", &bad),
+            [
+                "board `test`: onewire_power switches the power of the 1-Wire buses, \
+                 but the board has no `onewire` pins"
+            ]
+        );
+        // The pin rules see it, too.
+        let twice = with("onewire = [1]\nonewire_power = 1");
+        assert_eq!(
+            no_pin_twice("test", &twice),
+            ["board `test`: onewire.0 and onewire_power both use GPIO 1"]
         );
     }
 
