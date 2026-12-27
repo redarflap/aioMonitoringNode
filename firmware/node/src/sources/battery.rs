@@ -1,7 +1,6 @@
 //! The battery voltage of a battery-powered node.
 
 use defmt::info;
-use proto::Battery;
 
 use crate::config;
 #[cfg(not(feature = "deep-sleep"))]
@@ -17,7 +16,7 @@ pub trait BatteryAdc {
     fn read_mv(&mut self) -> u16;
 }
 
-/// The task of an always-on node. A deep-sleep node calls [`sample`] once
+/// The task of an always-on node. A deep-sleep node calls [`sample_mv`] once
 /// per wake instead.
 #[cfg(not(feature = "deep-sleep"))]
 mod always_on {
@@ -28,7 +27,7 @@ mod always_on {
     use embassy_time::{Duration, Timer};
     use proto::Battery;
 
-    use super::{BatteryAdc, sample};
+    use super::{BatteryAdc, sample_mv};
     use crate::{config, report};
 
     /// The latest sample, for the report task. `NOT_MEASURED` until the first
@@ -41,7 +40,7 @@ mod always_on {
     #[embassy_executor::task]
     pub async fn task(adc: &'static mut dyn BatteryAdc) {
         loop {
-            let battery = sample(adc);
+            let battery = Battery::from_millivolts(sample_mv(adc));
             LATEST.lock(|latest| latest.set(battery));
             report::NEW_DATA.signal(());
             Timer::after(Duration::from_secs(config::HEARTBEAT_S.into())).await;
@@ -49,8 +48,9 @@ mod always_on {
     }
 }
 
-/// One sample: the battery voltage, from the average of `READINGS` readings.
-pub fn sample(adc: &mut dyn BatteryAdc) -> Battery {
+/// One sample: the battery voltage in mV, from the average of `READINGS`
+/// readings.
+pub fn sample_mv(adc: &mut dyn BatteryAdc) -> u16 {
     let pin_mv = average_mv(adc);
     let battery_mv = behind_divider(pin_mv);
     info!(
@@ -59,7 +59,7 @@ pub fn sample(adc: &mut dyn BatteryAdc) -> Battery {
         pin_mv,
         config::BATTERY_DIVIDER_PERMILLE
     );
-    Battery::from_millivolts(battery_mv)
+    battery_mv
 }
 
 /// The pin voltage in mV, averaged over `READINGS` readings and rounded.

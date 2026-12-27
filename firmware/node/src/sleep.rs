@@ -12,6 +12,12 @@
 //!
 //! Both end the same way: put the radio to sleep, hold its pins, restart the
 //! coprocessor with the block, deep-sleep.
+//!
+//! If the battery is nearly empty (`battery.stop_below_mv` in boards.toml),
+//! the node stops after that packet: it sleeps without the coprocessor, and
+//! the backup timer wakes it for a cold boot now and then. That one only goes
+//! on once the battery is charged again. Otherwise the voltage would sag with
+//! every packet, until the chip resets over and over.
 
 // For the whole module, because the task macro's wrapper function, which
 // takes the `Board`, can't get an attribute of its own.
@@ -30,6 +36,8 @@ compile_error!("a deep-sleep node can't run eder or pyromat: they listen all the
 use defmt::{error, info, warn};
 use heapless::Vec;
 use lp_shared::Block;
+#[cfg(feature = "source-battery")]
+use proto::Battery;
 
 use crate::board::{self, Board, OneWireBus, OneWirePower};
 use crate::radio::Radio;
@@ -55,9 +63,11 @@ pub async fn task(board: Board) {
         }
     };
 
+    let battery_mv = battery_mv(&mut sources);
+    // `None`: the battery is too low to go on.
     let block = match coprocessor.block_to_send() {
         Some(mut block) => {
-            let packet = snapshot(&block, &mut sources).packet();
+            let packet = snapshot(&block, battery_mv).packet();
             let bytes = packet.as_bytes();
             let ok = match radio.as_mut().map(|radio| radio.send(bytes)) {
                 Some(sending) => match sending.await {
@@ -75,9 +85,10 @@ pub async fn task(board: Board) {
                 None => false,
             };
             block.sent(ok);
-            block
+            battery_lets_run(battery_mv, true).then_some(block)
         }
-        None => cold_boot(&mut sources.onewire, &mut onewire_power),
+        None => battery_lets_run(battery_mv, false)
+            .then(|| cold_boot(&mut sources.onewire, &mut onewire_power)),
     };
 
     if let Some(radio) = radio
@@ -87,7 +98,39 @@ pub async fn task(board: Board) {
     }
     // Also after an error: floating pins only make it worse.
     board::hold_radio_pins();
-    coprocessor.start_and_sleep(&block, sources.onewire, onewire_power)
+    match block {
+        Some(block) => coprocessor.start_and_sleep(&block, sources.onewire, onewire_power),
+        None => {
+            warn!("battery too low: no polls and packets until it's charged");
+            coprocessor.sleep_without_polling(onewire_power)
+        }
+    }
+}
+
+/// A fresh battery sample. `None` on a node without `source-battery`.
+#[allow(
+    unused_variables,
+    reason = "a node without `source-battery` doesn't read `sources`"
+)]
+fn battery_mv(sources: &mut sources::Hardware) -> Option<u16> {
+    #[cfg(feature = "source-battery")]
+    return Some(sources::battery::sample_mv(sources.battery));
+    #[cfg(not(feature = "source-battery"))]
+    None
+}
+
+/// Whether the battery has enough charge to go on, or to start again after a
+/// stop. Always, unless the board has a stop voltage.
+#[allow(
+    unused_variables,
+    reason = "a node without `source-battery` doesn't know its battery"
+)]
+fn battery_lets_run(battery_mv: Option<u16>, running: bool) -> bool {
+    #[cfg(feature = "source-battery")]
+    if let (Some(mv), Some(stop)) = (battery_mv, config::BATTERY_STOP_BELOW_MV) {
+        return policy::battery_lets_run(mv, stop, running);
+    }
+    true
 }
 
 /// Searches every bus, and makes the block for the sensors found.
@@ -122,13 +165,13 @@ fn cold_boot(buses: &mut [OneWireBus], power: &mut OneWirePower) -> Block {
     block
 }
 
-/// The packet's data: the temperatures from the block, and a fresh battery
+/// The packet's data: the temperatures from the block, and the battery
 /// sample.
 #[allow(
     unused_variables,
-    reason = "a node without `source-battery` doesn't read `sources`"
+    reason = "a node without `source-battery` has no sample"
 )]
-fn snapshot(block: &Block, sources: &mut sources::Hardware) -> Snapshot {
+fn snapshot(block: &Block, battery_mv: Option<u16>) -> Snapshot {
     let mut section = ds18b20::Section::new();
     for (id, temp) in block.readings() {
         info!("ds18b20 {=u16:04x}: {} °C", id, Celsius(temp));
@@ -140,7 +183,7 @@ fn snapshot(block: &Block, sources: &mut sources::Hardware) -> Snapshot {
     }
     Snapshot {
         #[cfg(feature = "source-battery")]
-        battery: sources::battery::sample(sources.battery),
+        battery: battery_mv.map_or(Battery::NOT_MEASURED, Battery::from_millivolts),
         ds18b20: section,
     }
 }

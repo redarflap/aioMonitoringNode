@@ -41,7 +41,7 @@ Sub-steps, each with a commit:
 
 ## 8b. Firmware for the new boards
 
-**In progress** (user, 2026-12-27): prepare the firmware while the ordered boards are on their way, so each one can be flashed as soon as it's soldered. Host tests and builds only.
+**Done** (2026-12-27): prepare the firmware while the ordered boards are on their way, so each one can be flashed as soon as it's soldered. Host tests and builds only.
 
 Decided (user, 2026-12-27): switch the existing nodes to the new boards in `nodes.toml` right away. The old boards keep their entries in `boards.toml`, so flashing one of them again only takes changing its node's `board` line back.
 
@@ -53,7 +53,7 @@ Sub-steps, each with a commit:
 4. **Switched 1-Wire supply in the firmware:** the coprocessor switches it on for each poll and off afterwards, the main core for the search at cold boot. While it's off, nothing may feed the sensors through the data lines. A sensor starts every poll at its power-on value of 85 °C, so exactly 85 °C doesn't count. **Check:** host tests in `crates/lp-shared`, and the deep-sleep nodes build. **Done.**
 5. **Keep the C6's low-power pins alive in deep sleep:** esp-hal powers them down whenever the coprocessor halts, which would cut the sensor supply during the conversion. **Check:** it builds; the rest needs a board. **Done.**
 6. **Temp station:** its entry `temp-station-c6` (`docs/temp-station-board.md`) and a deep-sleep node `temp-station`, with the legacy feather-s3's intervals. **Check:** it builds, and `schemas.json` has the node. **Done.**
-7. **Stop at a low battery** (`docs/temp-station-board.md`, "Firmware needed"): below 3.2 V, the node sends one last packet and stops polling, until the cell is charged again. **Check:** xtask tests, and it builds.
+7. **Stop at a low battery** (`docs/temp-station-board.md`, "Firmware"): below 3.2 V, the node sends one last packet and stops polling, until the cell is charged again. **Check:** xtask tests, and it builds. **Done.**
 
 **Check:** `cargo xtask check` passes, and every node builds for its new board.
 
@@ -165,6 +165,7 @@ First test the charger and the battery protection (`docs/temp-station-board.md`)
 - The sensor supply (IO1) is on only for the search at start-up and for about 0.8 s per poll, and 0 V in between, also at the 1-Wire pins. If the pin drops earlier, during the conversion, the C6's low-power pins lose their power in deep sleep (`keep_lp_peripherals_on` in `board/coprocessor.rs`). In HA, all sensors then go missing, because they have no power when they're read.
 - Polls come every `min_interval`. If the node sends only at a cold boot and then every 2 × `heartbeat`, the coprocessor doesn't wake up: the same cause.
 - The sleep current, measured at the cell: about 15 µA between polls.
+- The stop at a low battery, with a lab supply instead of the cell: below 3.2 V the node sends one more packet, at the next heartbeat or change, and logs `battery too low`. Then nothing comes any more, and a reset at 3.3 V changes nothing. Above 3.4 V, it starts again with a reset, or by itself within 2 × `heartbeat` (1 hour).
 
 ### `eder` side by side with the legacy gateway (step 5)
 

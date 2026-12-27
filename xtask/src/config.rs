@@ -149,6 +149,10 @@ pub struct BatteryPins {
     pub adc: u8,
     /// Battery voltage / pin voltage, for example 2.0 for two equal resistors.
     pub divider: f64,
+    /// Below this battery voltage in mV, a deep-sleep node stops until the
+    /// battery is charged again. Always-on nodes don't use it. Left out, the
+    /// node never stops by itself.
+    pub stop_below_mv: Option<u32>,
 }
 
 /// The whole `nodes.toml` file.

@@ -185,6 +185,9 @@ fn board_env(board: &Board) -> BTreeMap<String, String> {
             "AIO_BATTERY_DIVIDER_PERMILLE".to_string(),
             permille.to_string(),
         );
+        if let Some(mv) = battery.stop_below_mv {
+            env.insert("AIO_BATTERY_STOP_BELOW_MV".to_string(), mv.to_string());
+        }
     }
     env
 }
@@ -379,6 +382,25 @@ mod tests {
         let env = board_env(&board);
         assert_eq!(env["AIO_PIN_ONEWIRE"], "3,4");
         assert!(!env.keys().any(|var| var.starts_with("AIO_PIN_ONEWIRE_")));
+    }
+
+    #[test]
+    fn battery_stop_becomes_env_var() {
+        let env = |stop: &str| {
+            let board: Board = toml::from_str(&format!(
+                r#"
+                chip = "esp32c6"
+                radio = "sx127x"
+                lora = {{ sck = 6, mosi = 7, miso = 2, cs = 18, rst = 19 }}
+                battery = {{ adc = 0, divider = 2.0{stop} }}
+                "#
+            ))
+            .unwrap();
+            board_env(&board)
+        };
+        let with = env(", stop_below_mv = 3200");
+        assert_eq!(with["AIO_BATTERY_STOP_BELOW_MV"], "3200");
+        assert!(!env("").contains_key("AIO_BATTERY_STOP_BELOW_MV"));
     }
 
     #[test]

@@ -152,18 +152,37 @@ impl Coprocessor {
         #[cfg(feature = "esp32c6")]
         keep_lp_peripherals_on();
         code.run(&mut core, CoreWakeupSource::HpCpu);
-
-        let mut low_power = LowPower::new(self.lpwr);
-        let backup = Duration::from_secs(2 * u64::from(config::HEARTBEAT_S));
-        low_power.set_wakeup_deadline(Instant::now() + backup);
-        low_power.sleep_deep_with_rejection(RtcSleepConfig::deep());
-
-        // The coprocessor asked for the HP core before it slept. That can't
-        // happen, because the coprocessor's first run always sleeps first. If
-        // it does, start over: a cold boot polls and sends right away.
-        defmt::warn!("deep sleep rejected; restarting");
-        esp_hal::system::software_reset()
+        deep_sleep(self.lpwr)
     }
+
+    /// Deep-sleeps with the coprocessor stopped, so nothing is polled or
+    /// sent. Only the backup timer wakes the chip, for a cold boot.
+    ///
+    /// Takes the power switch, so that the supply is off for good.
+    pub fn sleep_without_polling(self, mut power: OneWirePower) -> ! {
+        power.off();
+        // Also clears the block, so that the next wake is a cold boot.
+        let mut core = Core::new(self.core);
+        // The coprocessor's last request may still be there, and would wake
+        // the chip right away.
+        core.disable_wakeup();
+        deep_sleep(self.lpwr)
+    }
+}
+
+/// Deep-sleeps until an armed wake-up, or until the backup timer after
+/// 2 × `heartbeat`.
+fn deep_sleep(lpwr: esp_hal::peripherals::LPWR<'static>) -> ! {
+    let mut low_power = LowPower::new(lpwr);
+    let backup = Duration::from_secs(2 * u64::from(config::HEARTBEAT_S));
+    low_power.set_wakeup_deadline(Instant::now() + backup);
+    low_power.sleep_deep_with_rejection(RtcSleepConfig::deep());
+
+    // The coprocessor asked for the HP core before it slept. That can't
+    // happen, because the coprocessor's first run always sleeps first. If it
+    // does, start over: a cold boot polls and sends right away.
+    defmt::warn!("deep sleep rejected; restarting");
+    esp_hal::system::software_reset()
 }
 
 /// Keeps the C6's LP peripherals powered through the deep sleep, also while

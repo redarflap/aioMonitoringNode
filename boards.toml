@@ -1,5 +1,7 @@
 # Hardware: board name -> chip, radio chip, pin numbers and the battery divider.
 # Each source adds its own pins (UART, ...) when it gets ported.
+# `battery.stop_below_mv` (optional): a deep-sleep node stops below this battery voltage, until
+# the battery is 200 mV above it again.
 # `onewire` lists one GPIO per 1-Wire bus; each bus needs a 4.7 kOhm pull-up to 3.3 V.
 # `onewire_power` switches the buses' supply, high = on; only for boards that can switch it off.
 # `uart` is a UART: the node listens on `rx` (eder), and heatmeter also sends on `tx`.
@@ -61,6 +63,6 @@ uart = { tx = 5, rx = 4 }                                              # to the 
 chip = "esp32c6"
 radio = "sx127x"                                                       # SX1276
 lora = { sck = 20, mosi = 19, miso = 18, cs = 21, rst = 22, irq = 23 }
-battery = { adc = 0, divider = 2.0 }                                   # the 18650 cell
+battery = { adc = 0, divider = 2.0, stop_below_mv = 3200 }             # the 18650 cell
 onewire = [2, 3, 6]                                                    # RJ11 jacks of buses 1-3
 onewire_power = 1                                                      # off by default, on for each poll

@@ -62,9 +62,42 @@ impl Policy {
     }
 }
 
+/// How far a battery must be above its stop voltage before a stopped node
+/// starts again. An empty cell recovers a little once nothing draws current,
+/// and that alone must not start the node.
+const BATTERY_RESTART_MARGIN_MV: u32 = 200;
+
+/// Whether a battery at `mv` lets the node run. A node that is `running`
+/// stops below `stop_below_mv`; one that starts up needs a bit more.
+pub fn battery_lets_run(mv: u16, stop_below_mv: u32, running: bool) -> bool {
+    let needed = if running {
+        stop_below_mv
+    } else {
+        stop_below_mv.saturating_add(BATTERY_RESTART_MARGIN_MV)
+    };
+    u32::from(mv) >= needed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // battery_lets_run()
+
+    #[test]
+    fn running_node_stops_below_the_stop_voltage() {
+        assert!(battery_lets_run(3201, 3200, true));
+        assert!(battery_lets_run(3200, 3200, true));
+        assert!(!battery_lets_run(3199, 3200, true));
+    }
+
+    #[test]
+    fn stopped_node_needs_a_charged_battery() {
+        // The cell recovered a little: not enough.
+        assert!(!battery_lets_run(3300, 3200, false));
+        assert!(!battery_lets_run(3399, 3200, false));
+        assert!(battery_lets_run(3400, 3200, false));
+    }
 
     // changed()
 

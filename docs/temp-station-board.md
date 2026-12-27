@@ -18,7 +18,7 @@ Steps, each reviewed by the user before the next:
 3. Placement and board outline: done. The 3D-printed case comes after it.
 4. Routing, design check and Gerber files: done. Order list: done (`order-list.md`).
 5. Order the minimum quantity, and fully test one board before soldering the rest. Test charging and the battery protection first, without the ESP32.
-6. Firmware (see "Firmware needed").
+6. Firmware: done (2026-12-27), not tried on a board yet (see "Firmware").
 
 ## Decided
 
@@ -207,10 +207,10 @@ Everything once more before ordering, on the finished board file and on exported
   - Each packet costs a wake of the main core and the radio. Every 10 minutes on average, that's about 30–40 µA.
 - So roughly 2 years per charge, with the legacy feather-s3's poll interval (120 s), and counting the cell's own loss of a few % per month.
 
-## Firmware needed
+## Firmware
 
 - Done (2026-12-27): the entry `temp-station-c6` in `boards.toml`, and the node `temp-station` in `nodes.toml` (deep sleep, 2 sensors per bus, battery). Not tried on a board yet.
-- **Stop at a low battery:** below about 3.2 V at the cell, stop polling and sending. The 3.3 V then sags towards 3.0 V, the minimum of the ESP32 and the DS18B20s, and the DW01A cuts off only at 2.5 V: in between, the node could reset over and over.
+- **Stop at a low battery,** done (2026-12-27): `stop_below_mv = 3200` in `boards.toml`. Below 3.2 V at the cell, the node sends one last packet, then stops polling and sending until the cell is back above 3.4 V. The 3.3 V would sag towards 3.0 V, the minimum of the ESP32 and the DS18B20s, and the DW01A cuts off only at 2.5 V: in between, the node could reset over and over.
 - **Switched sensor supply,** done (2026-12-27): `onewire_power` in `boards.toml`, passed to the coprocessor in the `lp-shared` block. The main core switches it on for the search at cold boot, the coprocessor for each poll; a few ms after switching on, the sensors are ready. While it's off, no pin on it may be driven high: the 1-Wire pins stay released (open drain), like TX and DE on J6 and J7.
 
 ## Test the first board (later, under "Open hardware checks")

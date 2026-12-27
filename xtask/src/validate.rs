@@ -24,6 +24,7 @@ pub fn run(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Result<(), St
     errors.extend(deep_sleep_needs_ds18b20(nodes));
     errors.extend(no_battery_thresholds_in_deep_sleep(nodes));
     errors.extend(deep_sleep_onewire_on_lp_pins(boards, nodes));
+    errors.extend(battery_stop_needs_battery(boards, nodes));
     errors.extend(thresholds_are_fields(nodes));
     errors.extend(max_per_bus_only_on_ds18b20(nodes));
     errors.extend(packet_fits(boards, nodes));
@@ -42,6 +43,7 @@ pub fn run(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Result<(), St
         errors.extend(tcxo_matches_radio(name, board));
         errors.extend(battery_on_adc1(name, board));
         errors.extend(divider_at_least_one(name, board));
+        errors.extend(battery_stop_in_range(name, board));
         errors.extend(onewire_power_needs_onewire(name, board));
         warnings.extend(strapping_pins(name, board));
     }
@@ -257,6 +259,29 @@ fn deep_sleep_onewire_on_lp_pins(
                     lp.end()
                 ));
             }
+        }
+    }
+    errors
+}
+
+/// On a board with `battery.stop_below_mv`, a `deep-sleep` node runs the
+/// `battery` source: without it, it wouldn't know when to stop.
+fn battery_stop_needs_battery(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (name, node) in &nodes.nodes {
+        let stops = boards
+            .get(&node.board)
+            .and_then(|board| board.battery.as_ref())
+            .is_some_and(|battery| battery.stop_below_mv.is_some());
+        if stops
+            && matches!(node.power, Power::DeepSleep)
+            && !node.sources.contains_key(&Source::Battery)
+        {
+            errors.push(format!(
+                "node `{name}`: board `{}` has battery.stop_below_mv, so the node must read the \
+                 battery; add `sources.battery = {{}}`",
+                node.board
+            ));
         }
     }
     errors
@@ -562,6 +587,17 @@ fn divider_at_least_one(name: &str, board: &Board) -> Vec<String> {
             "board `{name}`: battery.divider = {} is below 1; it's battery voltage / pin voltage, \
              for example 2.0 for two equal resistors",
             battery.divider
+        )],
+        _ => Vec::new(),
+    }
+}
+
+/// `battery.stop_below_mv` is in the range of a Li-ion cell, in mV. Higher,
+/// and the node might not start with a charged cell.
+fn battery_stop_in_range(name: &str, board: &Board) -> Vec<String> {
+    match board.battery.as_ref().and_then(|b| b.stop_below_mv) {
+        Some(mv) if !(2500..=3800).contains(&mv) => vec![format!(
+            "board `{name}`: battery.stop_below_mv = {mv} isn't between 2500 and 3800 mV"
         )],
         _ => Vec::new(),
     }
@@ -981,6 +1017,61 @@ mod tests {
                 "node `s3-sleep`: onewire.1 of board `s3` is GPIO 38, but on a deep-sleep node \
                  the coprocessor drives the 1-Wire buses, and on the Esp32s3 it reaches only \
                  GPIO 0 to 21",
+            ]
+        );
+    }
+
+    #[test]
+    fn battery_stop_out_of_range() {
+        let with = |stop: &str| {
+            board(&format!(
+                r#"
+                chip = "esp32c6"
+                radio = "sx127x"
+                lora = {{ sck = 20, mosi = 19, miso = 18, cs = 21, rst = 22 }}
+                battery = {{ adc = 0, divider = 2.0{stop} }}
+                "#
+            ))
+        };
+        for good in ["", ", stop_below_mv = 2500", ", stop_below_mv = 3800"] {
+            assert!(battery_stop_in_range("test", &with(good)).is_empty());
+        }
+        assert_eq!(
+            battery_stop_in_range("test", &with(", stop_below_mv = 32")),
+            ["board `test`: battery.stop_below_mv = 32 isn't between 2500 and 3800 mV"]
+        );
+        assert_eq!(
+            battery_stop_in_range("test", &with(", stop_below_mv = 3801")).len(),
+            1
+        );
+    }
+
+    #[test]
+    fn battery_stop_without_battery_source() {
+        let boards: BTreeMap<String, Board> = toml::from_str(
+            r#"
+            [stops]
+            chip = "esp32c6"
+            radio = "sx127x"
+            lora = { sck = 20, mosi = 19, miso = 18, cs = 21, rst = 22 }
+            battery = { adc = 0, divider = 2.0, stop_below_mv = 3200 }
+            onewire = [2]
+            "#,
+        )
+        .unwrap();
+        let nodes = nodes(
+            r#"
+            reserved_node_ids = []
+            nodes.awake = { board = "stops", node_id = 100, power = "always-on", heartbeat = 60, min_interval = 10, sources.ds18b20 = { max_per_bus = 3 } }
+            nodes.good = { board = "stops", node_id = 101, power = "deep-sleep", heartbeat = 60, min_interval = 10, sources.battery = {}, sources.ds18b20 = { max_per_bus = 3 } }
+            nodes.bad = { board = "stops", node_id = 102, power = "deep-sleep", heartbeat = 60, min_interval = 10, sources.ds18b20 = { max_per_bus = 3 } }
+            "#,
+        );
+        assert_eq!(
+            battery_stop_needs_battery(&boards, &nodes),
+            [
+                "node `bad`: board `stops` has battery.stop_below_mv, so the node must read the \
+                 battery; add `sources.battery = {}`"
             ]
         );
     }

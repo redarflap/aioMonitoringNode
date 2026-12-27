@@ -117,10 +117,14 @@ fn check() -> Result<(), String> {
         }
         println!();
         if let Some(battery) = &board.battery {
-            println!(
+            print!(
                 "    battery: adc={}, divider {}",
                 battery.adc, battery.divider
             );
+            if let Some(mv) = battery.stop_below_mv {
+                print!(", stops below {mv} mV");
+            }
+            println!();
         }
         if !board.onewire.is_empty() {
             print!("    onewire: {:?}", board.onewire);

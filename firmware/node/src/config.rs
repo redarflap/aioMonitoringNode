@@ -143,6 +143,13 @@ pub const BATTERY_ADC: u8 = parse_u8(env!("AIO_PIN_BATTERY_ADC"));
 /// Battery voltage / pin voltage, × 1000.
 #[cfg(feature = "source-battery")]
 pub const BATTERY_DIVIDER_PERMILLE: u32 = parse_u32(env!("AIO_BATTERY_DIVIDER_PERMILLE"));
+/// Below this battery voltage in mV, the node stops until the battery is
+/// charged again. `None` if it never stops by itself. Deep-sleep nodes only.
+#[cfg(all(feature = "source-battery", feature = "deep-sleep"))]
+pub const BATTERY_STOP_BELOW_MV: Option<u32> = match option_env!("AIO_BATTERY_STOP_BELOW_MV") {
+    Some(s) => Some(parse_u32(s)),
+    None => None,
+};
 /// One threshold per field of `Battery::FIELDS`, in wire units; `None` never
 /// triggers a packet. The defaults from `crates/proto`, with the overrides
 /// from nodes.toml. A deep-sleep node has none: it reads the battery only to
