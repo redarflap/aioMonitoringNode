@@ -33,7 +33,7 @@ Sub-steps, each with a commit:
 ## 8. Reflash the legacy nodes
 
 - First, give every board's flash two firmware slots (a partition table for `espflash`, smallest flash 4 MB). Updates over Wi-Fi (step 10) need them, and changing them later means another USB flash of every node.
-- temp-stations = `battery` + `ds18b20`, deep sleep. The gateways are in `nodes.toml` already: `eder-gateway` and `pyromat-gateway` (set the real pins of `pyromat-s3` first).
+- temp-stations = `battery` + `ds18b20`, deep sleep. The gateways are in `nodes.toml` already, on their new boards: `eder-gateway` and `pyromat-gateway`. To flash the old `pyromat-s3` instead, set its real pins in `boards.toml` first.
 - One node at a time: reflash, then remove its ID from `reserved_node_ids`.
 - When all are done: delete the legacy Node-RED flow and `docs/legacy-porting.md`.
 
@@ -47,7 +47,7 @@ Decided (user, 2026-12-27): switch the existing nodes to the new boards in `node
 
 Sub-steps, each with a commit:
 
-1. **Pyromat board,** also the Eder's: one `boards.toml` entry `pyromat-c6` with `can`, `uart` and `onewire` pins (`docs/pyromat-board.md`, `docs/eder-board.md`), and both gateways switched to it. **Check:** both build for the C6; so far the `pyromat` source was only built for the S3.
+1. **Pyromat board,** also the Eder's: one `boards.toml` entry `pyromat-c6` with `can`, `uart` and `onewire` pins (`docs/pyromat-board.md`, `docs/eder-board.md`), and both gateways switched to it. **Check:** both build for the C6; so far the `pyromat` source was only built for the S3. **Done.**
 2. **Heat meter board:** its entry `heatmeter-c6` (`docs/heatmeter-board.md`), and the `heatmeter` node switched to it. Without the `battery` source for now. **Check:** it builds.
 3. **Switched 1-Wire supply in the config:** `onewire_power = <pin>` in `boards.toml` (high = on), checked by the xtask and passed to the firmware. **Check:** xtask tests.
 4. **Switched 1-Wire supply in the firmware:** the coprocessor switches it on for each poll and off afterwards, the main core for the search at cold boot. While it's off, nothing may feed the sensors through the data lines. A sensor starts every poll at its power-on value of 85 °C, so exactly 85 °C doesn't count. **Check:** host tests in `crates/lp-shared`, and the deep-sleep nodes build.
@@ -160,7 +160,7 @@ First set the real 1-Wire pins of the board in `boards.toml` (GPIO 0–7 on the 
 
 ### `eder` side by side with the legacy gateway (step 5)
 
-On a spare board, next to the legacy gateway: give its `boards.toml` entry `uart = { rx = <pin> }`, wire that pin and GND to the Eder's TX line (in parallel to the legacy gateway's RX), add `sources.eder = {}` to its node, paste the new `decoder/decode.js` into the Node-RED function node, then `cargo xtask run <node>`.
+On the new board (`pyromat-c6` with the receiver parts, see `docs/eder-board.md`), next to the legacy gateway: wire D-Sub pin 1 to the Eder's TXD, in parallel to the legacy gateway's MAX3232 input, and pin 3 to GND. Paste the new `decoder/decode.js` into the Node-RED function node, then `cargo xtask run eder-gateway`.
 
 - The log shows an `eder:` line per telegram, and no `dropped` warnings after the first one. If every burst is dropped as too long, telegrams follow each other closer than `GAP_MS` (5 ms): lower it in `crates/eder`.
 - HA shows `eder warning`, `error`, `refill`, `pump1` and `rapid_degassing` as on/off sensors that match the Eder's display (`pump1` on while the pump runs). The legacy ones differ: they decoded the flags wrongly.
@@ -169,7 +169,7 @@ On a spare board, next to the legacy gateway: give its `boards.toml` entry `uart
 
 ### `pyromat` side by side with the legacy gateway (step 5)
 
-On a spare board with a CAN transceiver: give its `boards.toml` entry `can = { tx = <pin>, rx = <pin> }`, connect CAN H, CAN L and GND to the boiler's bus next to the legacy gateway, add `sources.pyromat = {}` to its node, paste the new `decoder/decode.js` into Node-RED, then `cargo xtask run <node>`.
+On the new board (`pyromat-c6`, see `docs/pyromat-board.md`): connect CAN H, CAN L and GND to the boiler's bus next to the legacy gateway, paste the new `decoder/decode.js` into Node-RED, then `cargo xtask run pyromat-gateway`.
 
 - Once a minute the log counts frames, those with values, and no errors. Errors but no frames: check CAN H/L and the bitrate.
 - The legacy gateway keeps working (listen-only never touches the bus).

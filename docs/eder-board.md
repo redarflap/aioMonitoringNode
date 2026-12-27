@@ -114,7 +114,7 @@ The user wants to keep this possible (2026-12-24). Nothing is planned yet, and t
 
 ### Firmware
 
-The `eder` source is done. The Pyromat board's `boards.toml` entry gets `uart = { tx = 5, rx = 4 }` besides its `can` pins, so both nodes share one entry.
+Done (2026-12-27): `eder-gateway` uses the Pyromat board's `boards.toml` entry, `pyromat-c6`, which has both the `uart` and the `can` pins. The `eder` source only takes RX, so nothing drives J7's TX pin.
 
 ### To order besides one more set of Pyromat parts
 

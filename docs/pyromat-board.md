@@ -18,7 +18,7 @@ Steps, each reviewed by the user before the next:
 2. Placement and board outline: done and checked (see "Placement" and "Sanity check"). The 3D-printed case comes after it.
 3. Routing and design check: done (see "Routing"), approved. Gerber files: done (see "Gerber files"). Order list: done (`order-list.md`). The user uploads them, checks the JLCPCB preview and pays.
 4. Order the minimum quantity, and fully test one board before soldering the rest. Test the buck converter first, without the ESP32. Solder the small parts first and the D-Sub last: F1, D1 and D2 sit right next to its 12 mm tall body.
-5. Firmware: a `boards.toml` entry with the pins below, and `pyromat-gateway` switched to it. So far, the `pyromat` source has only been built for the S3.
+5. Firmware: done (2026-12-27). `boards.toml` has the pins below as `pyromat-c6`, `pyromat-gateway` uses it, and it builds. Not tried on a board yet.
 
 ## Schematic
 

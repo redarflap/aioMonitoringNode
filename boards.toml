@@ -39,3 +39,11 @@ chip = "esp32s3"
 radio = "sx127x"
 lora = { sck = 12, mosi = 11, miso = 13, cs = 10, rst = 9 } # placeholder
 can = { tx = 42, rx = 41 }                                  # placeholder: the legacy Kconfig's S3 defaults
+
+[boards.pyromat-c6] # the new Pyromat board, also the Eder's; pins from docs/pyromat-board.md
+chip = "esp32c6"
+radio = "sx127x"                                                       # SX1276
+lora = { sck = 20, mosi = 19, miso = 18, cs = 21, rst = 22, irq = 23 }
+onewire = [6]                                                          # RJ11 jack J5; the sensors' supply (IO1) is on by default
+uart = { tx = 5, rx = 4 }                                              # from the Eder's receiver parts; TX goes only to J7
+can = { tx = 10, rx = 11 }                                             # to the boiler; not fitted on the Eder's board
