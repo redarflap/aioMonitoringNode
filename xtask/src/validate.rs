@@ -27,6 +27,7 @@ pub fn run(boards: &BTreeMap<String, Board>, nodes: &NodesFile) -> Result<(), St
     errors.extend(battery_stop_needs_battery(boards, nodes));
     errors.extend(thresholds_are_fields(nodes));
     errors.extend(max_per_bus_only_on_ds18b20(nodes));
+    errors.extend(idle_intervals_only_on_heatmeter(nodes));
     errors.extend(packet_fits(boards, nodes));
     warnings.extend(duty_cycle(boards, nodes));
     errors.extend(intervals_in_order(nodes));
@@ -331,6 +332,46 @@ fn max_per_bus_only_on_ds18b20(nodes: &NodesFile) -> Vec<String> {
                 (Source::Ds18b20, Some(_)) | (_, None) => {}
                 (_, Some(_)) => errors.push(format!(
                     "node `{name}`: source `{}` takes no `max_per_bus`; only ds18b20 does",
+                    source.name()
+                )),
+            }
+        }
+    }
+    errors
+}
+
+/// `idle_interval` and `long_idle_interval` are set on every heatmeter source,
+/// with `min_interval <= idle_interval <= long_idle_interval`, and on no other
+/// source.
+fn idle_intervals_only_on_heatmeter(nodes: &NodesFile) -> Vec<String> {
+    let mut errors = Vec::new();
+    for (name, node) in &nodes.nodes {
+        for (source, params) in &node.sources {
+            match (source, params.idle_interval, params.long_idle_interval) {
+                (Source::Heatmeter, Some(idle), Some(long_idle)) => {
+                    if idle < node.min_interval {
+                        errors.push(format!(
+                            "node `{name}`: heatmeter idle_interval = {idle} s is shorter than \
+                             min_interval = {} s",
+                            node.min_interval
+                        ));
+                    }
+                    if long_idle < idle {
+                        errors.push(format!(
+                            "node `{name}`: heatmeter long_idle_interval = {long_idle} s is \
+                             shorter than idle_interval = {idle} s"
+                        ));
+                    }
+                }
+                (Source::Heatmeter, _, _) => errors.push(format!(
+                    "node `{name}`: source `heatmeter` needs `idle_interval` and \
+                     `long_idle_interval`, the seconds between polls without flow, for example \
+                     `sources.heatmeter = {{ idle_interval = 600, long_idle_interval = 3600 }}`"
+                )),
+                (_, None, None) => {}
+                (_, _, _) => errors.push(format!(
+                    "node `{name}`: source `{}` takes no `idle_interval` or \
+                     `long_idle_interval`; only heatmeter does",
                     source.name()
                 )),
             }
@@ -1156,6 +1197,45 @@ mod tests {
                  per 1-Wire bus, for example `sources.ds18b20 = { max_per_bus = 3 }`",
                 "node `wrong`: source `battery` takes no `max_per_bus`; only ds18b20 does",
                 "node `zero`: ds18b20 max_per_bus = 0, but it must be at least 1",
+            ]
+        );
+    }
+
+    #[test]
+    fn idle_intervals_on_heatmeter_only() {
+        let nodes = nodes(
+            r#"
+            reserved_node_ids = []
+            nodes.good = { board = "c6-dev", node_id = 100, power = "always-on", heartbeat = 300, min_interval = 120, sources.heatmeter = { idle_interval = 600, long_idle_interval = 3600 }, sources.battery = {} }
+            nodes.equal = { board = "c6-dev", node_id = 101, power = "always-on", heartbeat = 300, min_interval = 120, sources.heatmeter = { idle_interval = 120, long_idle_interval = 120 } }
+            nodes.none = { board = "c6-dev", node_id = 102, power = "always-on", heartbeat = 300, min_interval = 120, sources.heatmeter = {} }
+            nodes.one = { board = "c6-dev", node_id = 103, power = "always-on", heartbeat = 300, min_interval = 120, sources.heatmeter = { idle_interval = 600 } }
+            nodes.short-idle = { board = "c6-dev", node_id = 104, power = "always-on", heartbeat = 300, min_interval = 120, sources.heatmeter = { idle_interval = 119, long_idle_interval = 3600 } }
+            nodes.short-long = { board = "c6-dev", node_id = 105, power = "always-on", heartbeat = 300, min_interval = 120, sources.heatmeter = { idle_interval = 600, long_idle_interval = 599 } }
+            nodes.wrong = { board = "c6-dev", node_id = 106, power = "always-on", heartbeat = 300, min_interval = 120, sources.battery = { long_idle_interval = 3600 } }
+            "#,
+        );
+        let missing = |name: &str| {
+            format!(
+                "node `{name}`: source `heatmeter` needs `idle_interval` and \
+                 `long_idle_interval`, the seconds between polls without flow, for example \
+                 `sources.heatmeter = {{ idle_interval = 600, long_idle_interval = 3600 }}`"
+            )
+        };
+        assert_eq!(
+            idle_intervals_only_on_heatmeter(&nodes),
+            [
+                missing("none"),
+                missing("one"),
+                "node `short-idle`: heatmeter idle_interval = 119 s is shorter than \
+                 min_interval = 120 s"
+                    .to_string(),
+                "node `short-long`: heatmeter long_idle_interval = 599 s is shorter than \
+                 idle_interval = 600 s"
+                    .to_string(),
+                "node `wrong`: source `battery` takes no `idle_interval` or \
+                 `long_idle_interval`; only heatmeter does"
+                    .to_string(),
             ]
         );
     }

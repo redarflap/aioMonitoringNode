@@ -4,6 +4,9 @@
 # `sources.<name> = {}` turns a source on; every node needs at least one.
 # Its parameters go inside the braces, for example `sources.ds18b20 = { max_per_bus = 3 }`:
 # the most DS18B20s kept per 1-Wire bus (required; it fixes the longest packet).
+# `sources.heatmeter = { idle_interval = 600, long_idle_interval = 3600 }`: how often to poll
+# the meter while no water flows, and once none has flowed for 2 days (both required, in s,
+# min_interval <= idle_interval <= long_idle_interval). With flow, it's every min_interval.
 # Threshold overrides go there too, in wire units, for example
 # `sources.battery = { thresholds = { voltage = 2 } }` (more than 2 steps of 20 mV).
 # Fields left out keep their default from crates/proto; a default can be "none" (never sends).
@@ -74,16 +77,17 @@ heartbeat = 300      # s
 min_interval = 30    # s
 sources.pyromat = {}
 
-# The heat meter, a SensoStar U, and two DS18B20s: the node polls the meter (through its
-# module slot) and the sensors every min_interval. Add sources.battery only once the meter's
-# battery sits on the board (docs/heatmeter-board.md, "Moving the battery").
+# The heat meter, a SensoStar U, and two DS18B20s: the node polls the sensors every
+# min_interval, and the meter (through its module slot) too while water flows. Add
+# sources.battery only once the meter's battery sits on the board (docs/heatmeter-board.md,
+# "Moving the battery"); then answering costs no battery, so all intervals can be 120.
 [nodes.heatmeter]
 board = "heatmeter-c6" # the SensorNodeC6 used so far: "c6-dev"
 node_id = 5
 power = "always-on"
 heartbeat = 300      # s
 min_interval = 120   # s: the meter has new values only every 2 minutes, and answering costs its battery
-sources.heatmeter = {}
+sources.heatmeter = { idle_interval = 600, long_idle_interval = 3600 } # s
 sources.ds18b20 = { max_per_bus = 2 }
 
 # The battery-powered temp station: intervals and sensors per bus as on the legacy feather-s3.

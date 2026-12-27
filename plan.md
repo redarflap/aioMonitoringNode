@@ -28,7 +28,7 @@ Answering costs the meter's battery, and 2-minute values only matter while the h
 Sub-steps, each with a commit:
 
 1. The choice of the next interval in `crates/sensostar` (`Schedule` in `schedule.rs`; it remembers the last volume and the last flow). **Check:** host tests for all three cases, a volume rise with `flow` at 0, a failed poll, missing values, and a restart. **Done.**
-2. The settings in `nodes.toml`: `sources.heatmeter = { idle_interval = 600, long_idle_interval = 3600 }`. The 2 days stay fixed in the code. The xtask rejects anything but `min_interval ≤ idle_interval ≤ long_idle_interval`. **Check:** xtask tests.
+2. The settings in `nodes.toml`: `sources.heatmeter = { idle_interval = 600, long_idle_interval = 3600 }`. The 2 days stay fixed in the code. Both are required, and the xtask rejects anything but `min_interval ≤ idle_interval ≤ long_idle_interval`. **Check:** xtask tests. **Done.**
 3. `firmware/node/src/sources/heatmeter.rs` waits for the chosen interval instead of its fixed ticker, and logs when it changes. Update `ARCHITECTURE.md`, and "every 2 minutes" in the hardware checks below. **Check:** it builds; add to the hardware checks that the log shows the change to 10 minutes without flow and back to 2 minutes with it.
 
 ## 8. Reflash the legacy nodes

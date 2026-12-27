@@ -128,6 +128,18 @@ fn node_env(node: &Node) -> BTreeMap<String, String> {
         if let Some(max) = params.max_per_bus {
             env.insert("AIO_DS18B20_MAX_PER_BUS".to_string(), max.to_string());
         }
+        if let Some(seconds) = params.idle_interval {
+            env.insert(
+                "AIO_HEATMETER_IDLE_INTERVAL".to_string(),
+                seconds.to_string(),
+            );
+        }
+        if let Some(seconds) = params.long_idle_interval {
+            env.insert(
+                "AIO_HEATMETER_LONG_IDLE_INTERVAL".to_string(),
+                seconds.to_string(),
+            );
+        }
         let fields = source.threshold_fields();
         // Sources that aren't ported yet have no fields, so nothing to export.
         if !fields.is_empty() {
@@ -523,6 +535,18 @@ sources.eder = {}",
         assert_eq!(env["AIO_DS18B20_MAX_PER_BUS"], "3");
         let env = node_env(&node("sources.battery = {}"));
         assert!(!env.contains_key("AIO_DS18B20_MAX_PER_BUS"));
+    }
+
+    #[test]
+    fn idle_intervals_become_env_vars() {
+        let env = node_env(&node(
+            "sources.heatmeter = { idle_interval = 600, long_idle_interval = 3600 }",
+        ));
+        assert_eq!(env["AIO_HEATMETER_IDLE_INTERVAL"], "600");
+        assert_eq!(env["AIO_HEATMETER_LONG_IDLE_INTERVAL"], "3600");
+        let env = node_env(&node("sources.battery = {}"));
+        assert!(!env.contains_key("AIO_HEATMETER_IDLE_INTERVAL"));
+        assert!(!env.contains_key("AIO_HEATMETER_LONG_IDLE_INTERVAL"));
     }
 
     /// A `u8` field with the given key and default threshold.

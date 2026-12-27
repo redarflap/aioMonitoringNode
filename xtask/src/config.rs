@@ -342,6 +342,12 @@ pub struct SourceParams {
     /// ds18b20 only, and required there: the most sensors the boot search
     /// keeps per 1-Wire bus. It fixes the longest packet the node can send.
     pub max_per_bus: Option<u8>,
+    /// heatmeter only, and required there: seconds between two polls of the
+    /// meter while no water flows. With flow, it's the node's `min_interval`.
+    pub idle_interval: Option<u32>,
+    /// heatmeter only, and required there: the same once no water has flowed
+    /// for 2 days.
+    pub long_idle_interval: Option<u32>,
 }
 
 /// Reads `boards.toml`. Returns board name -> board, sorted by name.
@@ -464,6 +470,18 @@ mod tests {
         assert_eq!(ds18b20.sources[&Source::Ds18b20].max_per_bus, Some(3));
         let battery = node("sources.battery = {}").unwrap();
         assert_eq!(battery.sources[&Source::Battery].max_per_bus, None);
+    }
+
+    #[test]
+    fn idle_intervals() {
+        let heatmeter =
+            node("sources.heatmeter = { idle_interval = 600, long_idle_interval = 3600 }").unwrap();
+        let params = &heatmeter.sources[&Source::Heatmeter];
+        assert_eq!(params.idle_interval, Some(600));
+        assert_eq!(params.long_idle_interval, Some(3600));
+        // Left out, they still parse, so that `validate.rs` can say what's missing.
+        let without = node("sources.heatmeter = {}").unwrap();
+        assert_eq!(without.sources[&Source::Heatmeter].idle_interval, None);
     }
 
     #[test]

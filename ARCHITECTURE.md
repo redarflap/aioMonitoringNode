@@ -81,6 +81,7 @@ No decoder change and no new binary.
 - `[devices.<key>]` with `name` and `sources = ["<node>.<source>", ...]` groups sources into an HA device, even across nodes; none by default. Unlisted sources stay in their node's default device. Each entry must name a node that runs that source, no source may be in two devices (or twice in one), and a device needs at least one source. The key matches `[a-z][a-z0-9_-]*`: it becomes `aio_<key>` in HA, and starting with a letter it can't clash with a node's `aio_<node_id>`.
 
 - `sources.ds18b20 = { max_per_bus = N }` (required): the most sensors the boot search keeps per 1-Wire bus, exported as `AIO_DS18B20_MAX_PER_BUS`. Other sources reject it.
+- `sources.heatmeter = { idle_interval = N, long_idle_interval = N }` (both required, in seconds): how often to poll the meter while no water flows, and once none has flowed for 2 days, with `min_interval ≤ idle_interval ≤ long_idle_interval`. Exported as `AIO_HEATMETER_IDLE_INTERVAL` and `AIO_HEATMETER_LONG_IDLE_INTERVAL`. Other sources reject them.
 - The xtask rejects a node whose longest packet doesn't fit into 255 bytes: every source's section, with its repeated group full (`ds18b20`: buses × `max_per_bus` entries). It warns when that packet, sent every `min_interval`, would take more than the band's 1 % duty cycle. `cargo xtask check` prints each node's longest packet, its airtime and that duty cycle.
 
 Planned:
