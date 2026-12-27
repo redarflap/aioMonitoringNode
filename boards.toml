@@ -56,3 +56,11 @@ lora = { sck = 20, mosi = 19, miso = 18, cs = 21, rst = 22, irq = 23 }
 battery = { adc = 0, divider = 2.0 }                                   # the backup battery, empty as long as the battery sits in the meter
 onewire = [3]                                                          # plug J5, always powered
 uart = { tx = 5, rx = 4 }                                              # to the heat meter, through the buffer U5
+
+[boards.temp-station-c6] # the new battery-powered temp station; pins from docs/temp-station-board.md
+chip = "esp32c6"
+radio = "sx127x"                                                       # SX1276
+lora = { sck = 20, mosi = 19, miso = 18, cs = 21, rst = 22, irq = 23 }
+battery = { adc = 0, divider = 2.0 }                                   # the 18650 cell
+onewire = [2, 3, 6]                                                    # RJ11 jacks of buses 1-3
+onewire_power = 1                                                      # off by default, on for each poll

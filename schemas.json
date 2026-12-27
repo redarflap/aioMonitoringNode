@@ -429,6 +429,14 @@
         "heatmeter"
       ]
     },
+    "6": {
+      "name": "temp-station",
+      "heartbeat": 1800,
+      "sources": [
+        "ds18b20",
+        "battery"
+      ]
+    },
     "100": {
       "name": "dev-c6",
       "heartbeat": 60,

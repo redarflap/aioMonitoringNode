@@ -85,3 +85,13 @@ heartbeat = 300      # s
 min_interval = 120   # s: the meter has new values only every 2 minutes, and answering costs its battery
 sources.heatmeter = {}
 sources.ds18b20 = { max_per_bus = 2 }
+
+# The battery-powered temp station: intervals and sensors per bus as on the legacy feather-s3.
+[nodes.temp-station]
+board = "temp-station-c6"
+node_id = 6
+power = "deep-sleep"
+heartbeat = 1800     # s
+min_interval = 120   # s: also how often the coprocessor polls
+sources.battery = {}
+sources.ds18b20 = { max_per_bus = 2 }

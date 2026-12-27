@@ -448,6 +448,7 @@ test("dev-c6's discovery, from the real schemas.json", () => {
         "homeassistant/device/aio_3/config",
         "homeassistant/device/aio_4/config",
         "homeassistant/device/aio_5/config",
+        "homeassistant/device/aio_6/config",
         "homeassistant/device/aio_100/config",
         "homeassistant/device/aio_101/config",
         "homeassistant/device/aio_102/config",
