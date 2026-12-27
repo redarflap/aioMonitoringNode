@@ -9,6 +9,13 @@ use proto::Field;
 use crate::config::{self, Board, Chip, Node, Power, Radio, Source};
 use crate::{mqtt, schemas, validate};
 
+/// The flash layout of every board, from the repo root.
+const PARTITIONS: &str = "firmware/node/partitions.csv";
+/// The partition a USB flash writes the firmware to.
+const FIRST_SLOT: &str = "ota_0";
+/// The partition that says which slot to start. Empty means the first one.
+const SLOT_CHOICE: &str = "otadata";
+
 /// What cargo needs to know to build the firmware of one node.
 struct Firmware {
     /// The chip of the node's board.
@@ -63,9 +70,18 @@ pub fn run(node_name: &str, port: Option<&str>) -> Result<(), String> {
     if let Err(e) = published {
         eprintln!("warning: schemas.json isn't published: {e}");
     }
+    // Into the first slot. After an update over Wi-Fi, the node may run from
+    // the second one, and would go on doing so: erasing the note about it
+    // makes the bootloader start the first slot again.
     wait(
         "espflash flash",
-        espflash("flash", port).arg("--monitor").arg(&elf),
+        espflash("flash", port)
+            .arg("--partition-table")
+            .arg(config::repo_root().join(PARTITIONS))
+            .args(["--target-app-partition", FIRST_SLOT])
+            .args(["--erase-parts", SLOT_CHOICE])
+            .arg("--monitor")
+            .arg(&elf),
     )
 }
 
@@ -357,6 +373,31 @@ impl Source {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use esp_idf_part::{AppType, DataType, PartitionTable, SubType, Type};
+
+    #[test]
+    fn two_equal_slots_fit_the_smallest_flash() {
+        let csv = std::fs::read_to_string(config::repo_root().join(PARTITIONS)).unwrap();
+        let table = PartitionTable::try_from_str(csv).unwrap();
+        // No overlaps, and every slot starts at a multiple of 64 KB.
+        table.validate().unwrap();
+
+        let first = table.find(FIRST_SLOT).unwrap();
+        assert_eq!(first.subtype(), SubType::App(AppType::Ota_0));
+        let choice = table.find(SLOT_CHOICE).unwrap();
+        assert_eq!(choice.subtype(), SubType::Data(DataType::Ota));
+
+        let slots: Vec<u32> = table
+            .partitions()
+            .iter()
+            .filter(|partition| partition.ty() == Type::App)
+            .map(|partition| partition.size())
+            .collect();
+        assert_eq!(slots, [1984 * 1024; 2]);
+
+        let end = table.partitions().iter().map(|p| p.offset() + p.size());
+        assert!(end.max().unwrap() <= 4 * 1024 * 1024);
+    }
 
     #[test]
     fn pins_become_env_vars() {

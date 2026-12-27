@@ -9,7 +9,13 @@ What to build next, simplest first. `ARCHITECTURE.md` has the target design.
 
 ## 8. Reflash the legacy nodes
 
-- First, give every board's flash two firmware slots (a partition table for `espflash`, smallest flash 4 MB). Updates over Wi-Fi (step 10) need them, and changing them later means another USB flash of every node.
+Before the first board gets flashed, because changing either one later means another USB flash of every node:
+
+1. **Two firmware slots** in every board's flash, for updates over Wi-Fi (step 10): `firmware/node/partitions.csv`, used by `cargo xtask run`. **Check:** an xtask test, and `espflash` builds a whole flash image with it. **Done.**
+2. **Decide first: a bootloader that goes back to the old firmware by itself?** The one inside `espflash` 4.6.0 only skips a damaged firmware. It keeps starting one that crashes, because it's built without ESP-IDF's rollback (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`). With rollback, a new firmware must confirm that it works, or the next restart brings the old one back. That needs our own bootloader files, one per chip, built once with ESP-IDF and passed to `espflash` with `--bootloader`. Without them, a crashing update means opening the node for a USB flash.
+
+Then the nodes:
+
 - temp-stations = `battery` + `ds18b20`, deep sleep. The gateways are in `nodes.toml` already, on their new boards: `eder-gateway` and `pyromat-gateway`. To flash the old `pyromat-s3` instead, set its real pins in `boards.toml` first.
 - One node at a time: reflash, then remove its ID from `reserved_node_ids`.
 - When all are done: delete the legacy Node-RED flow and `docs/legacy-porting.md`.
@@ -62,12 +68,12 @@ A second Pyromat board without its CAN parts, inside the Eder's panel housing, w
 
 Troubleshoot and update a node from a phone or laptop browser. How it behaves: "Debug mode" in `ARCHITECTURE.md`. In this order:
 
-1. Update the pinned esp-* crates together: `esp-radio` 1.0.0-rc.0 needs `esp-hal` 1.3, we use 1.2.2. Take the final 1.0 if it's out by then. Wi-Fi also needs a heap. **Check:** every node builds.
+1. Update the pinned esp-* crates together: `esp-radio` 1.0.0-rc.0 needs `esp-hal` 1.3, we use 1.2.2. Take the final 1.0 if it's out by then. rc.0 also needs Rust 1.100: for the C6, `rustup update` brings it, but the S3's `esp` toolchain is pinned to 1.97, because 1.100.0.0 doesn't link ("Targets" in `ARCHITECTURE.md`). Wi-Fi also needs a heap. **Check:** every node builds.
 2. The settings: `wifi_at_power_on` in `nodes.toml`, on only for `heatmeter`, and the password from `AIO_WIFI_PASSWORD`. **Check:** xtask tests, and CI builds with a dummy password.
 3. Holding BOOT for 3 s starts the node's own Wi-Fi, with the password and the time limits. **Check:** it builds.
 4. The same when the power comes back, on nodes with `wifi_at_power_on`. **Check:** it builds.
 5. Status page: `GET /` and `GET /status` with the latest values, errors and uptime, and `POST /send` for "send a packet now". **Check:** host tests for the JSON.
-6. Firmware upload into the second slot, `POST /update`, which rejects another node's firmware. Find out first whether the bootloader goes back to the old firmware by itself when the new one fails. **Check:** host tests for the node name check.
+6. Firmware upload into the slot that isn't running, `POST /update`, which rejects another node's firmware. What happens when the new one crashes depends on the bootloader (step 8, point 2). **Check:** host tests for the node name check.
 
 The live log stays on USB for now: it's compressed (`defmt`), so a phone browser can't read it.
 
@@ -86,6 +92,11 @@ Read the Grundfos MAGNA3 next to the boiler (flow, head, power, energy, temperat
 ## Open hardware checks
 
 Built and committed, but not yet tried on a board. Delete each line once it passes.
+
+### The two firmware slots (step 8), on the first board flashed
+
+- `cargo xtask run <node>` flashes without an error, and the bootloader's log shows the table with `ota_0` and `ota_1` and starts the firmware at offset 0x10000.
+- If `espflash` says the table doesn't fit, the board's flash is smaller than 4 MB: `espflash board-info` shows its size.
 
 ### `heatmeter` on the SensoStar U (step 7b)
 

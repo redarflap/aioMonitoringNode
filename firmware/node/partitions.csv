@@ -1,0 +1,14 @@
+# The flash layout of every board, made for the smallest flash (4 MB). Two firmware slots of
+# 1984 KB each: a node runs from one while an update over Wi-Fi goes into the other.
+# Changing this later means flashing every node over USB again.
+# A slot must start at a multiple of 0x10000 (64 KB). The first 32 KB (0x0 to 0x8000) hold the
+# bootloader, the next 4 KB this table.
+#
+# Name,   Type, SubType, Offset,   Size
+# Not used yet: room for settings.
+nvs,      data, nvs,     0x9000,   0x4000
+# Which slot to start. Empty, as after `cargo xtask run`, it's ota_0.
+otadata,  data, ota,     0xd000,   0x2000
+ota_0,    app,  ota_0,   0x10000,  0x1f0000
+ota_1,    app,  ota_1,   0x200000, 0x1f0000
+# The last 64 KB of a 4 MB flash (from 0x3f0000) are free.

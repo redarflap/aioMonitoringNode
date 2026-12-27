@@ -12,3 +12,7 @@ toml = "1.1.8"
 
 # The sources' fields and default thresholds.
 proto = { path = "../crates/proto" }
+
+[dev-dependencies]
+# Reads partitions.csv the way espflash does.
+esp-idf-part = "0.6"
