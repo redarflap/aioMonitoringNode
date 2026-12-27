@@ -104,7 +104,7 @@ The module's own antenna socket is only for Wi-Fi in the later debug mode. LoRa 
 
 ![Buttons and headers schematic](img/buttons-headers.png)
 
-**What it does:** a resistor and a capacitor hold the ESP32 in reset until its supply is stable. RESET restarts it. BOOT held during a restart starts flash mode. Later, holding BOOT for 3 seconds will open the debug Wi-Fi. The pull-up on IO8 is needed for flashing.
+**What it does:** a resistor and a capacitor hold the ESP32 in reset until its supply is stable. RESET restarts it. BOOT held during a restart starts flash mode. Later, holding BOOT for 3 seconds will open the debug Wi-Fi. On the heat meter board, unplugging the 5 V and plugging it in again will do that, because BOOT is inside the closed meter. The pull-up on IO8 is needed for flashing.
 
 | Part | Pyromat | Temp station | Heat meter |
 |---|---|---|---|

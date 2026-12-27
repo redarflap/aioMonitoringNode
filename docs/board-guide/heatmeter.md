@@ -43,6 +43,7 @@ The parts on the back have no printed names. In the picture: the big one is the 
 - [ ] The circuit board is 1.2 mm thick, not 1.6 mm.
 - [ ] The radio is at most 3 mm high.
 - [ ] The antenna's cable is plugged in before mounting: you can't reach it afterwards.
+- [ ] Optional, for the later debug mode: the small 2.4 GHz antenna on the ESP32 module's own socket fits under the lid, too.
 
 ## 1. USB cable plug
 

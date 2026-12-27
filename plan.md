@@ -85,14 +85,22 @@ A second Pyromat board without its CAN parts, inside the Eder's panel housing, w
 
 Troubleshoot and update a node from a phone or laptop browser. How it behaves: "Debug mode" in `ARCHITECTURE.md`. In this order:
 
-1. Update the pinned esp-* crates together: `esp-radio` 1.0.0-rc.0 needs `esp-hal` 1.3, we use 1.2.2. Wi-Fi also needs a heap.
-2. The button starts the node's own Wi-Fi, with a password and the time limit.
-3. Status page: latest values, errors, uptime, "send a packet now".
-4. Firmware upload into the second slot. Find out first whether the bootloader goes back to the old firmware by itself when the new one fails.
+1. Update the pinned esp-* crates together: `esp-radio` 1.0.0-rc.0 needs `esp-hal` 1.3, we use 1.2.2. Take the final 1.0 if it's out by then. Wi-Fi also needs a heap. **Check:** every node builds.
+2. The settings: `wifi_at_power_on` in `nodes.toml`, on only for `heatmeter`, and the password from `AIO_WIFI_PASSWORD`. **Check:** xtask tests, and CI builds with a dummy password.
+3. Holding BOOT for 3 s starts the node's own Wi-Fi, with the password and the time limits. **Check:** it builds.
+4. The same when the power comes back, on nodes with `wifi_at_power_on`. **Check:** it builds.
+5. Status page: `GET /` and `GET /status` with the latest values, errors and uptime, and `POST /send` for "send a packet now". **Check:** host tests for the JSON.
+6. Firmware upload into the second slot, `POST /update`, which rejects another node's firmware. Find out first whether the bootloader goes back to the old firmware by itself when the new one fails. **Check:** host tests for the node name check.
 
 The live log stays on USB for now: it's compressed (`defmt`), so a phone browser can't read it.
 
-**Check:** a phone updates a node, and the node then sends as before. A broken upload doesn't stop it.
+Each node needs a 2.4 GHz antenna on its ESP32 module's own socket. On the heat meter board, try whether it fits under the lid before closing the meter.
+
+**Check on the boards:**
+
+- A phone updates a node, and the node then sends as before. A broken upload doesn't stop it, and neither does another node's firmware: it's rejected.
+- LoRa packets keep coming while the Wi-Fi is on.
+- `heatmeter` opens its Wi-Fi after replugging the 5 V, but not after an update. It doesn't restart while the Wi-Fi is on: on the C6, a brown-out can look like a power-on, so a weak charger could restart it over and over.
 
 ## Later: the heating pump over Modbus RTU
 
