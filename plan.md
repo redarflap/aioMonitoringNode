@@ -19,6 +19,7 @@ Answering costs the meter's battery, and 2-minute values only matter while the h
 
 - **Water flowing** means: `flow` is above 0, or `volume` went up since the last good poll. The volume catches a short pump run between two slow polls.
 - **A failed poll:** try again after `min_interval`, so a replugged cable recovers quickly. It doesn't restart the 2 days.
+- **A missing value:** without `flow`, the volume decides, and the other way round. Without both, it counts as a failed poll.
 - **After a restart** the 2 days start again.
 - **Accepted downside:** the start of heating can show up to 10 minutes late, or up to an hour after 2 days without flow. Energy and volume stay correct, because the meter counts them itself.
 - **Expected gain, a rough guess** from the battery lives Engelmann gives for its M-Bus module: 11–12 years when always polling every 2 minutes, about 14 with `idle_interval` (if water flows a quarter of the year), perhaps half a year more with `long_idle_interval`.
@@ -26,7 +27,7 @@ Answering costs the meter's battery, and 2-minute values only matter while the h
 
 Sub-steps, each with a commit:
 
-1. The choice of the next interval as a plain function in `crates/sensostar`. **Check:** host tests for all three cases, a volume rise with `flow` at 0, a failed poll, missing values, and a restart.
+1. The choice of the next interval in `crates/sensostar` (`Schedule` in `schedule.rs`; it remembers the last volume and the last flow). **Check:** host tests for all three cases, a volume rise with `flow` at 0, a failed poll, missing values, and a restart. **Done.**
 2. The settings in `nodes.toml`: `sources.heatmeter = { idle_interval = 600, long_idle_interval = 3600 }`. The 2 days stay fixed in the code. The xtask rejects anything but `min_interval ≤ idle_interval ≤ long_idle_interval`. **Check:** xtask tests.
 3. `firmware/node/src/sources/heatmeter.rs` waits for the chosen interval instead of its fixed ticker, and logs when it changes. Update `ARCHITECTURE.md`, and "every 2 minutes" in the hardware checks below. **Check:** it builds; add to the hardware checks that the log shows the change to 10 minutes without flow and back to 2 minutes with it.
 

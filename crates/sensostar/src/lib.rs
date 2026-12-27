@@ -12,9 +12,15 @@
 //!
 //! [`parse`] picks the meter's current values from the standard data
 //! records, so it reads them in whatever units the meter is set up for.
+//!
+//! [`Schedule`] chooses when to poll next: less often without flow.
 #![cfg_attr(not(test), no_std)]
 
+mod schedule;
+
 use proto::Heatmeter;
+
+pub use schedule::{Intervals, Schedule};
 
 /// The meter's UART runs at 2400 baud, 8 data bits, even parity, 1 stop bit
 /// (8E1).
