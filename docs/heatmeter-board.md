@@ -2,9 +2,9 @@
 
 A new board for the `heatmeter` node: one small board **inside** the Engelmann SensoStar U, plugged onto its module connector. It reads the meter, runs from external 5 V, and also powers the meter, whose battery then is only the backup. Ordered at JLCPCB and soldered by hand. It reuses parts of the Pyromat board (`pyromat-board.md`).
 
-## Status (2026-12-23)
+## Status (2026-12-25)
 
-The schematic is drawn, the parts are placed, and the printed fit test passed. The board is routed (see "Routing"). A last check before ordering found no errors in circuit or layout, only mirrored text on the back, which is fixed (see "Last check"). Next: the user reviews the routing, then Gerber files and the order list. Nothing is ordered yet.
+The schematic is drawn, the parts are placed, and the printed fit test passed. The board is routed (see "Routing"). A last check before ordering found no errors in circuit or layout, only mirrored text on the back, which is fixed (see "Last check"). On 2026-12-25 the user approved the routing by asking for the Gerber files, which are exported and checked (see "Gerber files" in `pyromat-board.md`). The order list for all three boards is done (`order-list.md`). Next: check the leftovers, then order. Nothing is ordered yet.
 
 - **Where to work:** the local EasyEDA Pro project `Documents\EasyEDA-Pro\projects\Heatmeter Node`. Scripts and pictures (`page1.png`, `page2.png`) in `Documents\EasyEDA-Pro\Heatmeter Node scripts\schematic`: `gen.py` holds the layout and a separate list of all nets, `draw.sh` draws it, `check.sh` checks it. In `pcb` next to it: `layout.py` holds the outline and all positions, `open.sh`, `run.sh` and `shut.sh` open the project, write the placement with checks, and close it. Pictures there: `placement.png`, and `overlay.png` (the board over the user's photo). Backups: `Documents\EasyEDA-Pro-backup-2026-12-22` (before the first write) and `Documents\EasyEDA-Pro\Heatmeter Node backup before text fix 2026-12-23`.
 - **Fit test, passed on 2026-12-23:** the user printed the board and the spacer and put them into the meter. They fit easily, with free space underneath, and the lid closes. Files: `Documents\EasyEDA-Pro\Heatmeter Node scripts\fit-test` have the board with its tall parts and the spacer, as STEP (opens in Fusion 360) and STL. `model.py` makes them from `layout.py`.

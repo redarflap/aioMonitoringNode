@@ -41,7 +41,7 @@ Sub-steps, each with a commit:
 
 ## 9. New Pyromat board
 
-A custom ESP32-C6 board to replace the S3 one in `pyromat-gateway`. Status, decisions, measurements and order list: `docs/pyromat-board.md`. Start only when the user says so. Ideas for later boards: `docs/next-board.md`.
+A custom ESP32-C6 board to replace the S3 one in `pyromat-gateway`. Status, decisions and measurements: `docs/pyromat-board.md`. What to order for all new boards: `docs/order-list.md`. What each group of parts does and what to check, for all new boards: `docs/board-guide/README.md`. Start only when the user says so. Ideas for later boards: `docs/next-board.md`.
 
 **Check:** the new board sends the same values as the old one.
 
@@ -59,7 +59,7 @@ A custom ESP32-C6 board for the `heatmeter` node, inside the meter: external 5 V
 
 ## 9d. Eder gateway on a spare Pyromat board
 
-A second Pyromat board without its CAN parts, inside the Eder's panel housing, with a small receiver on J7. It replaces the FeatherS3 in `eder-gateway`. Status, wiring and what to measure: `docs/eder-board.md`. If it doesn't fit, it needs a board of its own.
+A second Pyromat board without its CAN parts, inside the Eder's panel housing, with its own receiver parts fitted instead. Those five parts are on the board since 2026-12-25 (`docs/pyromat-board.md`, "Receiver for the Eder"). It replaces the FeatherS3 in `eder-gateway`. Status and wiring: `docs/eder-board.md`. It fits, and the supply is measured (11.2 V).
 
 **Check:** the new board sends the same values as the old one, and keeps doing so after the Eder's power was off and on again.
 
@@ -107,7 +107,7 @@ Wire the connector, as in the picture `docs/c6-meter-wiring.png`:
 
 Don't use the 1-Wire jacks: their 2.2 kΩ pull-ups are too strong for the meter's TX behind 1 kΩ, and they carry 5 V.
 
-Power the board over USB. Plug in USB before the meter's wires, and unplug the wires before USB: without power, the ESP32 could draw current from the meter's TX and drain its battery. The DS18B20s aren't part of this test, so the log shows 0 sensors, maybe after a warning about their bus.
+Power the board over USB. The meter's wires can stay connected while USB is off: the dead ESP32 draws no current from the meter's battery. Measured on 2026-12-24 with USB unplugged: 0 mV across both 1 kΩ resistors (1 mV would be 1 µA), with pin 6 still at 3.17 V. So ignore the picture's note about the order of unplugging. This wasn't measured on the FeatherS3: there, plug in USB before the wires, and unplug the wires before USB. The DS18B20s aren't part of this test, so the log shows 0 sensors, maybe after a warning about their bus.
 
 Then paste the new `decoder/decode.js` into the Node-RED function node and run `cargo xtask run heatmeter`.
 

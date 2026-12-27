@@ -2,9 +2,9 @@
 
 A new battery board for a temp-station node: 3 1-Wire buses with DS18B20s, deep sleep, one 18650 cell. Ordered at JLCPCB and soldered by hand, like the Pyromat board. General part choices and the fixes from v1.0 are in `next-board.md`; this board reuses most of the Pyromat board (`pyromat-board.md`).
 
-## Status (2026-12-23)
+## Status (2026-12-25)
 
-The schematic is done, all parts are placed on a 92 × 33 mm board (see "Placement"), and the board is routed (2026-12-21, see "Routing"). On 2026-12-22 a sanity check of parts and schematic found one fault, in the reverse-polarity protection. It's fixed with Q3 and R22, on the board too. A second check, of placement and routing, added C18, C19 and a no-copper area at the cell's minus pin (see "Sanity check"). On 2026-12-23 a last check before ordering found no errors in circuit or layout, only mirrored text on the back, which is fixed (see "Last check"). Next: the user reviews the routing, then Gerber files and the order list. Nothing is ordered yet.
+The schematic is done, all parts are placed on a 92 × 33 mm board (see "Placement"), and the board is routed (2026-12-21, see "Routing"). On 2026-12-22 a sanity check of parts and schematic found one fault, in the reverse-polarity protection. It's fixed with Q3 and R22, on the board too. A second check, of placement and routing, added C18, C19 and a no-copper area at the cell's minus pin (see "Sanity check"). On 2026-12-23 a last check before ordering found no errors in circuit or layout, only mirrored text on the back, which is fixed (see "Last check"). On 2026-12-25 the user approved the routing by asking for the Gerber files, which are exported and checked (see "Gerber files" in `pyromat-board.md`). The order list for all three boards is done (`order-list.md`). Next: check the leftovers, then order. Nothing is ordered yet.
 
 - **Tool and scripts:** EasyEDA Pro with its command line client, as for the Pyromat board. Scripts and pictures in `Documents\EasyEDA-Pro\Temp Node scripts`: `schematic`, and `pcb` for placement and routing. `pcb\open.sh` opens the project in a hidden window, `run.sh` writes the placement, `reroute.sh` the routing (always after `run.sh`), `shut.sh` closes it.
 - **Where to work:** the local project `Documents\EasyEDA-Pro\projects\Temp Node`. Backups: `Documents\EasyEDA-Pro-backup-2026-12-21` (before the first write), `Documents\EasyEDA-Pro\Temp Node backup before placement 2026-12-21` `… before routing 2026-12-21` `Temp Node backup before reverse-cell fix 2026-12-22` `… before input caps 2026-12-22` and `… before text fix 2026-12-23` (project and scripts each).
@@ -16,7 +16,7 @@ Steps, each reviewed by the user before the next:
 1. Open questions and parts: done.
 2. Schematic: done.
 3. Placement and board outline: done. The 3D-printed case comes after it.
-4. Routing and design check: done, waiting for the user's review. Then Gerber files and the order list.
+4. Routing, design check and Gerber files: done. Order list: done (`order-list.md`).
 5. Order the minimum quantity, and fully test one board before soldering the rest. Test charging and the battery protection first, without the ESP32.
 6. Firmware (see "Firmware needed").
 
@@ -197,7 +197,7 @@ Everything once more before ordering, on the finished board file and on exported
 
 - **Fixed: the text on the back** (board name and date) would have been printed mirrored. Nothing else on the board changed.
 - **C17: solder 10 µF instead of 1 µF,** for the same reason as C19 on the Pyromat board. Same footprint. The schematic still says 1 µF.
-- **JLCPCB may ask about the holes for plastic pegs** (cell holder, RJ11, USB-C): GND copper ends 0.15 mm from them, and they want 0.2 mm. Harmless, they may trim it.
+- **Holes for plastic pegs** (cell holder, RJ11, USB-C): GND copper ended 0.15 mm from them, and JLCPCB wants 0.2 mm. Fixed on 2026-12-25, see "Gerber files" in `pyromat-board.md`.
 
 ## Battery life, rough
 

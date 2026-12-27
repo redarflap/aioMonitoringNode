@@ -2,21 +2,21 @@
 
 A new board for the Pyromat gateway, ordered at JLCPCB and soldered by hand. General part choices and the fixes from v1.0 are in `next-board.md`.
 
-## Status (2026-12-23)
+## Status (2026-12-25)
 
-The schematic is approved, all parts are placed, and the board is routed (2026-12-20, see "Routing"). On 2026-12-21 it got J6 and J7, holes for later RS-485 and RS-232 adapters, and was routed again (see "RS-485 and RS-232 headers"). The user's reviews changed the buttons, the space at USB-C and the WROOM's ground pad, and made the board smaller. A sanity check against the datasheets found no circuit errors; it moved three capacitors, added R16 and added routing notes (see "Sanity check"). On 2026-12-22 a check of placement and routing found nothing that must change; a second 3.3 V path to the ESP32 and a second ground via at U2 were added. On 2026-12-23 a last check before ordering found no errors either, and added C21 and C22 at the power switch (see "Last check"). Next: the user reviews the routing, then Gerber files and the order list. Nothing is ordered yet.
+The schematic is approved, all parts are placed, and the board is routed (2026-12-20, see "Routing"). On 2026-12-21 it got J6 and J7, holes for later RS-485 and RS-232 adapters, and was routed again (see "RS-485 and RS-232 headers"). The user's reviews changed the buttons, the space at USB-C and the WROOM's ground pad, and made the board smaller. A sanity check against the datasheets found no circuit errors; it moved three capacitors, added R16 and added routing notes (see "Sanity check"). On 2026-12-22 a check of placement and routing found nothing that must change; a second 3.3 V path to the ESP32 and a second ground via at U2 were added. On 2026-12-23 a last check before ordering found no errors either, and added C21 and C22 at the power switch (see "Last check"). On 2026-12-25 it got the Eder receiver, five parts that stay unfitted at the boiler (see "Receiver for the Eder"). The same day the user approved the routing by asking for the Gerber files, which are exported and checked (see "Gerber files"). The order list for all three boards is done (`order-list.md`). Next: check the leftovers, then order. Nothing is ordered yet.
 
 - **Tool:** EasyEDA Pro 4.1.128 with its command line client (`easyeda-pro`, guide: https://prodocs.easyeda.com/docs/cli-for-ai.md). Drawing a schematic, placement, autorouting, the rule checks, the netlist export, pictures (also in 3D) and the Gerber export work.
-- **Where to work:** the local project `Documents\EasyEDA-Pro\projects\Pyromat Node`, with the editor in half-offline mode. Never in `SensorNodeC6`. Backups: `Documents\EasyEDA-Pro-backup-2026-12-20` (before the first write), `Documents\EasyEDA-Pro\Pyromat Node backup before routing 2026-12-20`, `Documents\EasyEDA-Pro\Pyromat Node backup before RS-485 2026-12-21` `… before RS-232 2026-12-21` `… before 3V3 strip 2026-12-22` and `… before input caps 2026-12-23` (project and scripts each).
-- **Scripts:** `Documents\EasyEDA-Pro\Pyromat Node scripts`. `pcb\layout.py` holds all positions. `pcb\open.sh`, `run.sh` and `shut.sh` open the project, write the layout with checks and a picture, and close it. `pcb\reroute.sh` routes the whole board again in the open project: hand routes from `manual.py`, autorouter settings from `route.py`, then via cleanup, pours, labels and the design check. C21 and C22 came later, with `schematic\add_caps.js` and `pcb\add_caps.sh`, which leave all other traces alone. `reroute.sh` routes everything anew, so all checks would have to be repeated after it.
-- **Pictures:** in the same `pcb` folder: `preview.png` (all parts and connections) and `placement-3d.png`; `routing-top.png`, `routing-inner1.png`, `routing-inner2.png` and `routing-bottom.png` from the editor; `route-top.png` and `route-bottom.png` drawn by script, with the pads; `j6-top.png`, `j6-bottom.png`, `j7-top.png`, `j7-bottom.png` and `zoom-u4.png`, close-ups of the headers and the power switch.
+- **Where to work:** the local project `Documents\EasyEDA-Pro\projects\Pyromat Node`, with the editor in half-offline mode. Never in `SensorNodeC6`. Backups: `Documents\EasyEDA-Pro-backup-2026-12-20` (before the first write), `Documents\EasyEDA-Pro\Pyromat Node backup before routing 2026-12-20`, `Documents\EasyEDA-Pro\Pyromat Node backup before RS-485 2026-12-21` `… before RS-232 2026-12-21` `… before 3V3 strip 2026-12-22` `… before input caps 2026-12-23` and `… before Eder receiver 2026-12-25` (project and scripts each).
+- **Scripts:** `Documents\EasyEDA-Pro\Pyromat Node scripts`. `pcb\layout.py` holds all positions. `pcb\open.sh`, `run.sh` and `shut.sh` open the project, write the layout with checks and a picture, and close it. `pcb\reroute.sh` routes the whole board again in the open project: hand routes from `manual.py`, autorouter settings from `route.py`, then via cleanup, pours, labels and the design check. C21 and C22 came later, with `schematic\add_caps.js` and `pcb\add_caps.sh`, which leave all other traces alone, and so did the Eder receiver, with `schematic\add_receiver.js`, `pcb\receiver.py` (its traces and their checks) and `pcb\add_receiver.sh`. `pcb\gerber.sh` exports the Gerber files. `reroute.sh` routes everything anew, so all checks would have to be repeated after it.
+- **Pictures:** in the same `pcb` folder: `preview.png` (all parts and connections) and `placement-3d.png`; `routing-top.png`, `routing-inner1.png`, `routing-inner2.png` and `routing-bottom.png` from the editor; `route-top.png` and `route-bottom.png` drawn by script, with the pads; `j6-top.png`, `j6-bottom.png`, `j7-top.png`, `j7-bottom.png` `zoom-u4.png` and `zoom-receiver.png`, close-ups of the headers, the power switch and the Eder receiver.
 - **What to reuse:** only `SensorNodeC6` was ever built. USB flashing works, LoRa probably too; 1-Wire is untested. The buck converter of the old Eder and Pyromat designs was never built.
 
 Steps, each reviewed by the user before the next:
 
-1. Schematic: done. The editor's netlist matches a separately written list of all 45 nets. Its rule check gives one warning, about the library's IPEX socket, which v1.0 already used.
+1. Schematic: done. The editor's netlist matches a separately written list of all 47 nets. Its rule check gives one warning, about the library's IPEX socket, which v1.0 already used.
 2. Placement and board outline: done and checked (see "Placement" and "Sanity check"). The 3D-printed case comes after it.
-3. Routing and design check: done (see "Routing"), waiting for the user's review. Then Gerber files and the order list. The user checks the JLCPCB preview, uploads and pays.
+3. Routing and design check: done (see "Routing"), approved. Gerber files: done (see "Gerber files"). Order list: done (`order-list.md`). The user uploads them, checks the JLCPCB preview and pays.
 4. Order the minimum quantity, and fully test one board before soldering the rest. Test the buck converter first, without the ESP32. Solder the small parts first and the D-Sub last: F1, D1 and D2 sit right next to its 12 mm tall body.
 5. Firmware: a `boards.toml` entry with the pins below, and `pyromat-gateway` switched to it. So far, the `pyromat` source has only been built for the S3.
 
@@ -79,9 +79,9 @@ The board is 66 × 53 mm, seen from above with the D-Sub at the bottom. Free spa
 
 ## Routing (2026-12-20, again 2026-12-21, additions 2026-12-22 and 2026-12-23)
 
-The critical parts are routed by hand (in `manual.py`), the rest by EasyEDA's autorouter around them. The design check finds no errors and no missing connections, and the netlist still matches the plan (45 nets).
+The critical parts are routed by hand (in `manual.py`), the rest by EasyEDA's autorouter around them. The design check finds no errors and no missing connections, and the netlist still matches the plan (47 nets).
 
-- **Layers:** traces on top and bottom; inner 2 has only three short traces and the 3.3 V strip. Inner 1 is a solid GND plane without traces. Top, inner 2 and bottom are filled with GND too.
+- **Layers:** traces on top and bottom; inner 2 has only three short traces, the 3.3 V strip and the Eder receiver's output. Inner 1 is a solid GND plane without traces. Top, inner 2 and bottom are filled with GND too.
 - **Widths:** 24 V, SW and 5 V 0.5–0.8 mm, narrowed to 0.25 mm only right at the 0.5 mm pins of U4 and U5. 3V3 0.4 mm, CAN 0.25 mm, other signals 0.2 mm. At least 0.2 mm between copper of different nets.
 - **3.3 V strip on inner 2:** 2 mm wide, from U5 below U6 to C12, C14 and the ESP32, with two vias at each end, so one bad via can't cut the supply. The autorouted path (four single vias in a row, past R10, R9 and C13) stays as a second one.
 - **Protection parts sit in the path** (plug, then diode, then chip): 24 V runs D-Sub, F1, TP1, D1, C4, C5, U2. CAN runs D-Sub, D2, U1. USB runs through U3's pins to R7/R8, 1-Wire through D4 to R14.
@@ -90,11 +90,11 @@ The critical parts are routed by hand (in `manual.py`), the rest by EasyEDA's au
 - **Under U6 and U7:** no traces on the top layer (keep-out areas). The USB-C body has none on any layer.
 - **LoRa's SPI traces** cross between U6 and U7 with short hops to the bottom.
 - **Antenna trace** from U7 to J4: straight, about 1.5 mm between the pads, 14 mil wide (50 Ω on the JLC04161H-7628 stackup), with GND all around.
-- **Vias:** 182, all 0.3 / 0.6 mm except the 9 in U6's ground pad (0.4 / 0.7 mm). 120 are GND: at the GND pads, plus stitching vias about every 5 mm, which tie the outer GND areas to the plane. None sit in a pad, except the 9 in U6's ground pad.
+- **Vias:** 185, all 0.3 / 0.6 mm except the 9 in U6's ground pad (0.4 / 0.7 mm). 119 are GND: at the GND pads, plus stitching vias about every 5 mm, which tie the outer GND areas to the plane. None sit in a pad, except the 9 in U6's ground pad.
 - **Thermal reliefs (spokes, 0.25 mm)** on every GND pad in a GND area, through-hole pins included (D-Sub pin 3, RJ11, USB-C shell, J3, J6, J7). Otherwise the copper takes the iron's heat and the joints come out cold.
 - **Regulators (U5, U8):** GND copper around them for the heat.
 - **Labels** placed again, clear of the vias. Only C5, C8, C12, R9 and SW2 print over one: there was no other spot next to their part.
-- **Not fitted:** R1, J3, J6 and J7, routed anyway.
+- **Not fitted:** R1, J3, J6, J7 and, at the boiler, the Eder receiver. Routed anyway.
 
 For the order:
 
@@ -118,6 +118,26 @@ The heating pump next to the boiler (Grundfos MAGNA3, the model before the one w
 - **Why IO4 and IO5:** the C6 has two normal UARTs and a low-power one, whose pins are fixed on IO4 and IO5. So J6 and J7 both work even if the log keeps a normal UART for J3. They are strapping pins, but only for the SDIO slave mode, which this board never uses, so an adapter on them doesn't disturb booting.
 - **J7's routing, by hand:** 3V3 from C12 on top between C12's pads and J7's; TX and RX through a via each right next to U6, then on the bottom up to J7. J7's outline comes 0.7 mm close to the board edge (its pads 1.3 mm): `layout.py` allows that for J7 only, since C12 below leaves no more room.
 - **The RS-232 adapter, later:** a MAX3232 board running from 3.3 V (its charge pump makes the RS-232 voltages). RS-232 needs no direction pin. Never on the SensoStar (see `next-board.md`).
+
+## Receiver for the Eder (2026-12-25)
+
+The same circuit board also serves as the Eder gateway (`eder-board.md`). Five parts read the Eder's RS-232 data line without an RS-232 chip. For the boiler they stay unfitted; for the Eder, the CAN parts U1, D2, C2 and R16 do. The silkscreen lists both groups at the bottom right.
+
+| Part | Value | Between |
+|---|---|---|
+| R17 | 22 kΩ | D-Sub pin 1 (net `RS232_IN`) and the base (net `RX_BASE`) |
+| R18 | 10 kΩ | base and GND |
+| D5 | 1N4148W, SOD-123, C81598 | cathode (pin 1, at the printed bar) at the base, anode at GND |
+| Q1 | MMBT3904, SOT-23, C20526 | 1 = base, 2 = emitter at GND, 3 = collector at `RS232_RX` (J7 pin 4, IO4) |
+| R19 | 4.7 kΩ | `RS232_RX` and 3V3 |
+
+- **Why D-Sub pin 1:** it's the only pin the boiler leaves unused (see "Measured"), and it's far from the 24 V on pins 8 and 9.
+- **Where:** one column between the D-Sub and the RJ11, x = 41.2 (D5: 41.55), from bottom to top R17, R18, D5, Q1, R19 (y = 2.3 to 12.2).
+- **Traces, by hand:** `RS232_IN` on the bottom from D-Sub pin 1 to R17. `RS232_RX` on inner 2, 43 mm long, to the via that already joined IO4 and J7: slow enough at 38,400 baud. 3V3 on the bottom from the trace at R11.
+- **GND vias:** three stitching vias were under the new parts and had to go. Two new ones sit at the parts.
+- **Labels:** R17, R18, D5 and J1 are printed under the D-Sub, for lack of room. Solder the D-Sub last.
+- **J7 is unchanged.** Its TX pin (IO5) is for a later adapter that sends to the Eder (see "Later: sending to the Eder" in `eder-board.md`).
+- **Checked:** design check without errors, netlist matches the plan, all 614 older trace pieces unchanged, at least 0.24 mm between the new traces and other traces, vias and pads. The exported Gerber files from before and after differ only at the new parts, their traces and their labels.
 
 ## Sanity check (2026-12-20)
 
@@ -146,7 +166,24 @@ Everything once more before ordering, this time on the finished board file and o
 - **Added: C21 and C22,** 1 µF at each input of the power switch U4, as on the temp-station board. TI wants them close to the chip. The nearest capacitors were 13 mm (converter) and 25 mm (USB) away, now they're about 2 mm away.
 - **C19: solder 10 µF instead of 1 µF.** The regulator U8 needs at least 1 µF at its output even after tolerances, and a 1 µF capacitor can fall below that. Same footprint. The schematic still says 1 µF.
 - **Printed pin numbers at the D-Sub** stand upside down: with the D-Sub at the bottom, the 9 looks like a 6. Pin 9 (24 V) is the left one in the row of four.
-- **JLCPCB may ask about the holes for plastic pegs** (RJ11, USB-C). GND copper ends 0.15 mm from them, and they want 0.2 mm. It's harmless, because only GND is there: they may trim it.
+- **Holes for plastic pegs** (RJ11, USB-C): GND copper ended 0.15 mm from them, and JLCPCB wants 0.2 mm. Fixed on 2026-12-25, see "Gerber files".
+
+## Gerber files (2026-12-25)
+
+For all three new boards, in `Documents\EasyEDA-Pro\Gerber 2026-12-25`: one ZIP per board to upload at JLCPCB as it is, and pictures of both sides drawn from it.
+
+| Board | Size | Layers | Thickness |
+|---|---|---|---|
+| Pyromat Node (also the Eder's) | 66 × 53 mm | 4 | 1.6 mm |
+| Temp Node | 92 × 33 mm | 4 | 1.6 mm |
+| Heatmeter Node | 27 × 56 mm | 4 | **1.2 mm** |
+
+- **Choose by hand when ordering,** since the files don't contain it: thickness, the 7628 stackup, and vias covered by solder mask ("tented").
+- **Checked on the ZIPs themselves:** the connections, rebuilt from copper and holes alone, match every net of the editor (no break, no short). All holes are there, all pads are free of solder mask, the vias are covered, and the text on the back reads the right way round. The editor's design check finds 0 errors.
+- **Every via is in two drill files.** EasyEDA does that on purpose: the second one is for JLCPCB.
+- **More space at the plastic pegs** (2026-12-25), so JLCPCB has no reason to ask: round no-copper areas on all layers keep GND 0.35 mm from the pegs of the RJ11 jacks and the cell holder. At the USB-C pegs it's 0.21 mm, because the socket's own pads are the nearest copper there. Its two GND pads are 0.05 mm shorter for that, at the end under the socket. Traces, vias and nets are unchanged. Backups: `Documents\EasyEDA-Pro\… Node backup before peg gap 2026-12-25`.
+- **If a board gets routed again,** `reroute.sh` deletes the no-copper areas: run `pegs.js` afterwards, with `pegs_Pyromat.json` or `pegs_Temp.json`. If the schematic is imported again, check that the two pads are still short; if not, run `usb_pads.py` with the project closed, then refill GND. All in `Gerber scripts`.
+- **After a change to a board:** export again with `Documents\EasyEDA-Pro\Gerber scripts\export.sh <Pyromat|Temp|Heatmeter> <empty work folder>`. It works on a copy, runs all these checks and takes about 30 s.
 
 ## Decided
 
@@ -154,7 +191,7 @@ Everything once more before ordering, this time on the finished board file and o
 - **Always on, never a battery.** So no charger, battery connector or voltage divider.
 - **Place:** in a 3D-printed case at the back of the boiler, on the existing D-Sub 9 cable. The board size is free.
 - **CAN and power:** D-Sub 9 socket on the board edge. A buck converter makes 5 V from the cable's supply; USB works too, and the LM66200 picks one.
-- **CAN transceiver:** a 3.3 V type. Footprint for a 120 Ω termination, not fitted: the bus is already terminated. Wire its TX to the ESP32 too, although the node only listens: if no other controller acknowledges the boiler's frames, the node has to, and then that's only a firmware change. R16 in that line can cut it later.
+- **CAN transceiver:** a 3.3 V type. Footprint for a 120 Ω termination, not fitted: the boiler and its cable each have an end resistor (see "Measured"). Wire its TX to the ESP32 too, although the node only listens: if no other controller acknowledges the boiler's frames, the node has to, and then that's only a firmware change. R16 in that line can cut it later.
 - **Antenna:** inside the case, on the IPEX socket.
 - **RS-485 header J6,** holes only: to read the Grundfos MAGNA3 next to the boiler over Modbus RTU later. **RS-232 header J7,** holes only, for a later RS-232 device (see "RS-485 and RS-232 headers").
 - **Debug mode over Wi-Fi** (step 10 in `plan.md`): a small 2.4 GHz antenna on the WROOM-1U's own socket, and a 22 µF capacitor next to the ESP32 for Wi-Fi's current peaks.
@@ -166,6 +203,8 @@ Everything once more before ordering, this time on the finished board file and o
 - **PCB:** 4 layers, 0805 resistors and capacitors, parts on one side.
 
 ## Parts
+
+How many to order for all boards together, with newer stock and prices: `order-list.md`.
 
 **Left over** (from v1.0 or bought before): ESP32-C6-WROOM-1U, SX1276 modules, USB-C, plenty of RJ11 jacks, resistors and capacitors, 868 MHz and 2.4 GHz antennas. Plenty of IPEX sockets, but only one LM66200: enough for the first board.
 
@@ -201,12 +240,16 @@ Everything once more before ordering, this time on the finished board file and o
 - **Scarce leftovers:** LCSC has no ESP32-C6-WROOM-1U at all, and only 71 of the SX1276 module (C718834, about $8). Other leftovers are in stock there (RJ11 jack C189737: 650).
 - **If the WROOM-1U runs out:** buy it elsewhere (DigiKey has the N4 and N8). The WROOM-1 with built-in antenna no longer fits the board.
 
-## Measured (2026-12-20)
+## Measured (2026-12-20 and 2026-12-27)
 
-- **D-Sub 9:** the board gets a socket (holes), like the old one.
-- **Pinout,** traced on the old board: 2 = CAN-L, 3 = GND, 7 = CAN-H, 9 = +24 V. This is the usual CAN pinout. Leave the other pins open: in the [forum thread](https://www.holzheizer-forum.de/forum/thread/55272-k%C3%B6b-pyromat-eco-4-visualisierung/), two other owners have 24 V on pin 8 and its minus on pin 5.
+- **D-Sub 9:** the board gets a socket (holes), like the old one. The boiler has a socket too, so the cable has pins at both ends.
+- **Pinout,** traced on the old board: 2 = CAN-L, 3 = GND, 7 = CAN-H, 9 = +24 V. This is the usual CAN pinout.
+- **The boiler's manual says the same** (terminal X15): 2 = CAN-L, 7 = CAN-H, 3 + 6 = CAN GND, 8 + 9 = 24 V plus, 4 + 5 = 24 V minus, 1 = unused. The [forum thread](https://www.holzheizer-forum.de/forum/thread/55272-k%C3%B6b-pyromat-eco-4-visualisierung/) names pins 8 and 5 for the supply, which is the same pinout.
+- **Checked at the boiler's socket on 2026-12-27:** 24 V from pin 9 to pin 3 and to pin 5, CAN-H 3.0 V and CAN-L 1.88 V against pin 3. With the boiler off, each of the pairs 3–5, 4–5, 3–6 and 8–9 has about 0.5 Ω.
+- **The cable is homemade** and only has the wires the old board used: 2, 3, 7 and 9, plus the end resistor. The new board needs the same four. Anything on another pin would first need a new wire in the cable.
+- **Pin 3 is enough as GND:** the boiler joins CAN GND and 24 V minus. So the board leaves pins 4, 5, 6 and 8 open. Pin 1 only gets the Eder receiver, whose parts stay unfitted at the boiler.
 - **Supply:** 24 V at idle. An old manual allows a wider range. Other owners also run their boards from it; nobody knows its maximum current.
-- **CAN-H to CAN-L:** 54 Ω at the boiler with nothing attached, so the bus is already terminated.
+- **End resistors:** 120 Ω in the boiler, about 100 Ω in the cable, together the 54 Ω measured on 2026-12-20. So R1 stays empty **as long as this cable is used**. With another cable that has no resistor inside, fit R1 (120 Ω).
 
 ## Why these parts
 
