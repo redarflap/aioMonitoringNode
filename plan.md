@@ -12,7 +12,7 @@ What to build next, simplest first. `ARCHITECTURE.md` has the target design.
 Before the first board gets flashed, because changing either one later means another USB flash of every node:
 
 1. **Two firmware slots** in every board's flash, for updates over Wi-Fi (step 10): `firmware/node/partitions.csv`, used by `cargo xtask run`. **Check:** an xtask test, and `espflash` builds a whole flash image with it. **Done.**
-2. **Decide first: a bootloader that goes back to the old firmware by itself?** The one inside `espflash` 4.6.0 only skips a damaged firmware. It keeps starting one that crashes, because it's built without ESP-IDF's rollback (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`). With rollback, a new firmware must confirm that it works, or the next restart brings the old one back. That needs our own bootloader files, one per chip, built once with ESP-IDF and passed to `espflash` with `--bootloader`. Without them, a crashing update means opening the node for a USB flash.
+2. **Our own bootloader with rollback** (decided by the user, 2026-12-27): `firmware/bootloader/`, used by `cargo xtask run`. If an update over Wi-Fi crashes, the node goes back to its old firmware by itself. **Check:** an xtask test, and `espflash` builds a whole flash image with it. **Done.**
 
 Then the nodes:
 
@@ -73,7 +73,7 @@ Troubleshoot and update a node from a phone or laptop browser. How it behaves: "
 3. Holding BOOT for 3 s starts the node's own Wi-Fi, with the password and the time limits. **Check:** it builds.
 4. The same when the power comes back, on nodes with `wifi_at_power_on`. **Check:** it builds.
 5. Status page: `GET /` and `GET /status` with the latest values, errors and uptime, and `POST /send` for "send a packet now". **Check:** host tests for the JSON.
-6. Firmware upload into the slot that isn't running, `POST /update`, which rejects another node's firmware. What happens when the new one crashes depends on the bootloader (step 8, point 2). **Check:** host tests for the node name check.
+6. Firmware upload into the slot that isn't running, `POST /update`, which rejects another node's firmware. The bootloader goes back to the old firmware if the new one restarts before it confirmed that it works (`firmware/bootloader/README.md`). So the upload marks the new slot as `New`, and the firmware marks itself as `Valid` once its first packet went out: on a deep-sleep node before it first sleeps, because every wake counts as a restart. If the new firmware hangs without restarting, a watchdog or a power cycle must do it. **Check:** host tests for the node name check.
 
 The live log stays on USB for now: it's compressed (`defmt`), so a phone browser can't read it.
 
@@ -81,7 +81,7 @@ Each node needs a 2.4 GHz antenna on its ESP32 module's own socket. On the heat 
 
 **Check on the boards:**
 
-- A phone updates a node, and the node then sends as before. A broken upload doesn't stop it, and neither does another node's firmware: it's rejected.
+- A phone updates a node, and the node then sends as before, also after a reset. A test firmware that crashes at start-up doesn't stay: after its first crash, the old one runs again. A broken upload doesn't stop it, and neither does another node's firmware: it's rejected.
 - LoRa packets keep coming while the Wi-Fi is on.
 - `heatmeter` opens its Wi-Fi after replugging the 5 V, but not after an update. It doesn't restart while the Wi-Fi is on: on the C6, a brown-out can look like a power-on, so a weak charger could restart it over and over.
 
@@ -93,9 +93,10 @@ Read the Grundfos MAGNA3 next to the boiler (flow, head, power, energy, temperat
 
 Built and committed, but not yet tried on a board. Delete each line once it passes.
 
-### The two firmware slots (step 8), on the first board flashed
+### The bootloader and the two firmware slots (step 8), on the first board flashed
 
-- `cargo xtask run <node>` flashes without an error, and the bootloader's log shows the table with `ota_0` and `ota_1` and starts the firmware at offset 0x10000.
+- `cargo xtask run <node>` flashes without an error. The bootloader's log names ESP-IDF `v5.3.2-dirty`, so it's ours ("dirty" only means that the ESP-IDF copy had unrelated local changes), shows the table with `ota_0` and `ota_1`, and starts the firmware at offset 0x10000.
+- A reset and a power cycle start the same firmware again. On a deep-sleep node, so does every wake.
 - If `espflash` says the table doesn't fit, the board's flash is smaller than 4 MB: `espflash board-info` shows its size.
 
 ### `heatmeter` on the SensoStar U (step 7b)

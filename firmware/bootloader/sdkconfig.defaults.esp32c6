@@ -1,0 +1,3 @@
+# Not the real flash size: it makes the bootloader map flash in 64 KB pages, as esp-hal expects.
+# espflash writes the real size into the file when it flashes. Its own bootloader does the same.
+CONFIG_ESPTOOLPY_FLASHSIZE_64MB=y

@@ -1,0 +1,5 @@
+# The one difference to espflash's own bootloaders: after an update over Wi-Fi, the new firmware
+# must confirm that it works, or the next restart starts the old one again.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# The same source gives the same file.
+CONFIG_APP_REPRODUCIBLE_BUILD=y

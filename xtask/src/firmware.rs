@@ -9,6 +9,8 @@ use proto::Field;
 use crate::config::{self, Board, Chip, Node, Power, Radio, Source};
 use crate::{mqtt, schemas, validate};
 
+/// The folder with our own bootloader for each chip, from the repo root.
+const BOOTLOADERS: &str = "firmware/bootloader";
 /// The flash layout of every board, from the repo root.
 const PARTITIONS: &str = "firmware/node/partitions.csv";
 /// The partition a USB flash writes the firmware to.
@@ -60,8 +62,9 @@ pub fn clippy(node_name: &str) -> Result<(), String> {
 /// Builds the node's firmware, publishes `schemas.json`, flashes the firmware
 /// and shows the log.
 pub fn run(node_name: &str, port: Option<&str>) -> Result<(), String> {
-    let elf = build(node_name)?;
-    // So the decoder knows the node before its first packet. `build` has
+    let firmware = resolve(node_name)?;
+    firmware.cargo("build")?;
+    // So the decoder knows the node before its first packet. `resolve` has
     // already validated the config. Flashing works without the broker, so a
     // failure is only a warning.
     let published = config::load_nodes()
@@ -70,18 +73,20 @@ pub fn run(node_name: &str, port: Option<&str>) -> Result<(), String> {
     if let Err(e) = published {
         eprintln!("warning: schemas.json isn't published: {e}");
     }
-    // Into the first slot. After an update over Wi-Fi, the node may run from
-    // the second one, and would go on doing so: erasing the note about it
-    // makes the bootloader start the first slot again.
     wait(
         "espflash flash",
         espflash("flash", port)
+            .arg("--bootloader")
+            .arg(firmware.chip.bootloader())
             .arg("--partition-table")
             .arg(config::repo_root().join(PARTITIONS))
+            // Into the first slot. After an update over Wi-Fi, the node may
+            // run from the second one, and would go on doing so: erasing the
+            // note about it makes the bootloader start the first slot again.
             .args(["--target-app-partition", FIRST_SLOT])
             .args(["--erase-parts", SLOT_CHOICE])
             .arg("--monitor")
-            .arg(&elf),
+            .arg(firmware.elf()),
     )
 }
 
@@ -301,6 +306,14 @@ fn wait(name: &str, command: &mut Command) -> Result<(), String> {
 }
 
 impl Chip {
+    /// Our bootloader for this chip: ESP-IDF's, with the rollback that
+    /// espflash's own lacks. See `firmware/bootloader/README.md`.
+    fn bootloader(&self) -> PathBuf {
+        config::repo_root()
+            .join(BOOTLOADERS)
+            .join(format!("{}.bin", self.feature()))
+    }
+
     /// Starts `cargo <subcommand>` with the toolchain this chip needs.
     ///
     /// It starts `cargo` by name, not through the `CARGO` env var that
@@ -397,6 +410,18 @@ mod tests {
 
         let end = table.partitions().iter().map(|p| p.offset() + p.size());
         assert!(end.max().unwrap() <= 4 * 1024 * 1024);
+    }
+
+    #[test]
+    fn each_chip_has_its_bootloader() {
+        // The chip numbers from ESP-IDF's `esp_chip_id_t`.
+        for (chip, id) in [(Chip::Esp32c6, 13), (Chip::Esp32s3, 9)] {
+            let image = std::fs::read(chip.bootloader()).unwrap();
+            assert_eq!(image[0], 0xE9, "{chip:?}: not an ESP image");
+            assert_eq!(u16::from_le_bytes([image[12], image[13]]), id, "{chip:?}");
+            // It starts at 0, and the partition table comes at 0x8000.
+            assert!(image.len() <= 0x8000, "{chip:?}: too big");
+        }
     }
 
     #[test]
