@@ -149,6 +149,8 @@ impl Coprocessor {
         core.enable_wakeup();
         #[cfg(feature = "esp32s3")]
         core.enable_wakeup(esp_hal::lp_core::WakeupConfig::default());
+        #[cfg(feature = "esp32c6")]
+        keep_lp_peripherals_on();
         code.run(&mut core, CoreWakeupSource::HpCpu);
 
         let mut low_power = LowPower::new(self.lpwr);
@@ -162,6 +164,26 @@ impl Coprocessor {
         defmt::warn!("deep sleep rejected; restarting");
         esp_hal::system::software_reset()
     }
+}
+
+/// Keeps the C6's LP peripherals powered through the deep sleep, also while
+/// the LP core is halted: the LP IO holds the 1-Wire supply's pin during a
+/// conversion, and ESP-IDF keeps them on so that the LP timer can wake the LP
+/// core.
+///
+/// esp-hal 1.2.2 (1.3.0 too) asks for the same when the LP core may wake the
+/// chip, but then its `RtcSleepConfig` switches them off for every deep
+/// sleep. These bits overrule that. They are on after power-on, and esp-hal
+/// clears them at every start.
+#[cfg(feature = "esp32c6")]
+fn keep_lp_peripherals_on() {
+    esp_hal::peripherals::PMU::regs()
+        .power_pd_lpperi_cntl()
+        .modify(|_, w| {
+            w.force_lp_peri_pu().set_bit();
+            w.force_lp_peri_no_iso().set_bit();
+            w.force_lp_peri_no_reset().set_bit()
+        });
 }
 
 /// The address `load_lp_code!` copies the program to.

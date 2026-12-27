@@ -99,6 +99,7 @@ Planned:
 - The xtask builds `lp-tempsense` before a deep-sleep node's HP firmware: once per chip, without `AIO_*` vars. `load_lp_code!` takes the program's path only as a string literal, so `firmware/node/build.rs` writes that call with the full path and rebuilds the HP firmware when the program changes.
 - `lp-tempsense` drives a 1-Wire line by switching the pin's output on (level low) and off, so the pad's open-drain setting doesn't matter. Its delays count cycles at RC_FAST's nominal 17.5 MHz: on a slower clock they get longer, never shorter. The coprocessor has no interrupts, so a time slot needs no critical section.
 - esp-hal's `into_open_drain_lp` always switches the pin's internal pull-up on. `board/coprocessor.rs` switches it off again: the buses have their own pull-ups, and the internal one would feed the sensors through the data line while their supply is off.
+- C6: esp-hal 1.2.2 powers the LP peripherals down whenever the LP core halts in deep sleep, although the LP core's wake-up asks for them to stay on (`RtcSleepConfig::apply` sets `pd_lp_periph` last; 1.3.0 is the same). ESP-IDF keeps them on, because the LP timer couldn't wake the LP core otherwise, and the LP IO must hold the 1-Wire supply's pin during a conversion. So `board/coprocessor.rs` forces them on through the PMU. Drop that once esp-hal does it itself.
 
 ## Build & commands
 
