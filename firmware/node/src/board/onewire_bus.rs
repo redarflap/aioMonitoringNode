@@ -7,7 +7,9 @@
 //! 15 µs, and the code itself takes a little time too.
 
 use esp_hal::delay::Delay;
-use esp_hal::gpio::{DriveMode, Flex, InputConfig, OutputConfig, Pull};
+use esp_hal::gpio::{DriveMode, Flex, InputConfig, Level, Output, OutputConfig, Pull};
+
+use crate::config;
 
 /// One 1-Wire bus. It needs a 4.7 kΩ pull-up to 3.3 V: the pin only ever
 /// pulls the line low, or lets go of it.
@@ -45,6 +47,37 @@ impl OneWireBus {
             self.delay.delay_micros(rest_us);
             high
         })
+    }
+}
+
+/// The switch of the buses' power supply. On boards without one, both calls
+/// do nothing.
+pub struct OneWirePower {
+    pin: Option<Output<'static>>,
+}
+
+impl OneWirePower {
+    /// The supply starts switched off.
+    pub fn new() -> Self {
+        Self {
+            pin: config::ONEWIRE_POWER.map(|gpio| super::output(gpio, Level::Low)),
+        }
+    }
+
+    /// Switches the supply on, and waits until the sensors are ready.
+    pub fn on(&mut self) {
+        if let Some(pin) = &mut self.pin {
+            pin.set_high();
+            Delay::new().delay_millis(onewire::POWER_UP_MS);
+        }
+    }
+
+    /// Switches the supply off. Only deep-sleep nodes do that.
+    #[cfg(feature = "deep-sleep")]
+    pub fn off(&mut self) {
+        if let Some(pin) = &mut self.pin {
+            pin.set_low();
+        }
     }
 }
 

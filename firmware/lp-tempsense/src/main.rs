@@ -16,11 +16,13 @@ mod bus;
 #[cfg_attr(feature = "esp32c6", path = "c6.rs")]
 #[cfg_attr(feature = "esp32s3", path = "s3.rs")]
 mod chip;
+mod power;
 
 use esp_lp_hal::prelude::*;
 use lp_shared::{Action, Block, MAX_BUSES};
 
 use crate::bus::LpBus;
+use crate::power::LpPower;
 
 #[entry]
 fn main() -> ! {
@@ -43,7 +45,9 @@ fn main() -> ! {
         bus.release();
     }
 
-    match block.step(&mut buses[..count], chip::MAX_SLEEP_MS) {
+    let mut power = LpPower::new(block.power_pin());
+
+    match block.step(&mut buses[..count], &mut power, chip::MAX_SLEEP_MS) {
         Action::Sleep(ms) => chip::sleep(ms),
         Action::WakeHp => chip::wake_hp(),
     }

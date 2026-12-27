@@ -22,7 +22,7 @@ mod onewire_bus;
 #[cfg(feature = "deep-sleep")]
 pub use coprocessor::Coprocessor;
 #[cfg(feature = "onewire")]
-pub use onewire_bus::OneWireBus;
+pub use onewire_bus::{OneWireBus, OneWirePower};
 
 /// Both radio families handle 8 MHz.
 const LORA_SPI_CLOCK: Rate = Rate::from_mhz(8);
@@ -31,6 +31,10 @@ const LORA_SPI_CLOCK: Rate = Rate::from_mhz(8);
 pub struct Board {
     pub radio: radio::Hardware,
     pub sources: sources::Hardware,
+    /// Switched off. The cold boot's search and the coprocessor's polls
+    /// switch it on.
+    #[cfg(feature = "deep-sleep")]
+    pub onewire_power: OneWirePower,
     #[cfg(feature = "deep-sleep")]
     pub coprocessor: Coprocessor,
 }
@@ -84,13 +88,22 @@ pub fn init(peripherals: Peripherals) -> Board {
     #[cfg(feature = "source-battery")]
     info!("battery pin: adc {}", config::BATTERY_ADC);
     #[cfg(feature = "onewire")]
-    info!("1-Wire pins: {}", config::ONEWIRE_PINS);
+    info!(
+        "1-Wire pins: {}, power {}",
+        config::ONEWIRE_PINS,
+        config::ONEWIRE_POWER
+    );
     #[cfg(feature = "source-eder")]
     info!("uart pin: rx {}", config::UART_RX);
     #[cfg(feature = "source-pyromat")]
     info!("can pins: tx {}, rx {}", config::CAN_TX, config::CAN_RX);
     #[cfg(feature = "source-heatmeter")]
     info!("uart pins: tx {}, rx {}", config::UART_TX, config::UART_RX);
+
+    // An always-on node leaves the 1-Wire supply on: the pin keeps its level
+    // when its driver is dropped.
+    #[cfg(all(feature = "onewire", not(feature = "deep-sleep")))]
+    OneWirePower::new().on();
 
     Board {
         radio: radio::Hardware { spi, pins },
@@ -106,6 +119,8 @@ pub fn init(peripherals: Peripherals) -> Board {
             #[cfg(feature = "source-heatmeter")]
             heatmeter_uart: heatmeter_uart(peripherals.UART1),
         },
+        #[cfg(feature = "deep-sleep")]
+        onewire_power: OneWirePower::new(),
         #[cfg(all(feature = "deep-sleep", feature = "esp32c6"))]
         coprocessor: Coprocessor::new(peripherals.LP_CORE, peripherals.LPWR),
         // S3 only.

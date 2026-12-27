@@ -12,6 +12,11 @@ const SKIP_ROM: u8 = 0xCC;
 /// Starts a ROM search pass.
 const SEARCH_ROM: u8 = 0xF0;
 
+/// How long the devices get between switching their power on and the first
+/// reset pulse, on boards that can switch it. The DS18B20's datasheet gives
+/// no time; this leaves plenty for the regulator and long cables.
+pub const POWER_UP_MS: u32 = 10;
+
 /// A 1-Wire bus master at standard speed. The implementation owns the timing;
 /// everything above it works with these three calls.
 ///

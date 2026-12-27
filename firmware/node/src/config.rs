@@ -157,6 +157,13 @@ pub const ONEWIRE_BUSES: usize = count_entries(env!("AIO_PIN_ONEWIRE"));
 /// The GPIO of each 1-Wire bus, in boards.toml order.
 #[cfg(feature = "onewire")]
 pub const ONEWIRE_PINS: [u8; ONEWIRE_BUSES] = parse_pins(env!("AIO_PIN_ONEWIRE"));
+/// The GPIO that switches the buses' power supply, high = on. `None` if the
+/// sensors always have power.
+#[cfg(feature = "onewire")]
+pub const ONEWIRE_POWER: Option<u8> = match option_env!("AIO_PIN_ONEWIRE_POWER") {
+    Some(s) => Some(parse_u8(s)),
+    None => None,
+};
 
 /// The most DS18B20s the boot search keeps per bus.
 #[cfg(feature = "source-ds18b20")]

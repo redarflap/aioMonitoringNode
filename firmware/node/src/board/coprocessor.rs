@@ -16,7 +16,7 @@ use esp_hal::lp_core::{LpCore as Core, LpCoreWakeupSource as CoreWakeupSource};
 #[cfg(feature = "esp32s3")]
 use esp_hal::lp_core::{UlpCore as Core, UlpCoreWakeupSource as CoreWakeupSource};
 
-use super::OneWireBus;
+use super::{OneWireBus, OneWirePower};
 use crate::config;
 
 /// Where the HP core sees the block, and the coprocessor RAM it is in.
@@ -29,6 +29,31 @@ const COPROCESSOR_RAM: usize = 0x5000_0000;
 // `Block::new` takes at most MAX_BUSES pins. The xtask already keeps the
 // buses on LP pins, and the C6 has only 8 of them.
 const _: () = assert!(config::ONEWIRE_BUSES <= lp_shared::MAX_BUSES);
+
+/// Runs `$body` with the constant `PIN` set to GPIO `$gpio`: esp-hal wants
+/// the LP pin number as a constant, so each LP pin gets a match arm. On both
+/// chips the LP pin number is the GPIO number.
+macro_rules! with_lp_pin {
+    ($gpio:expr, $body:expr) => {
+        #[cfg(feature = "esp32c6")]
+        with_lp_pin!($gpio, $body, 0, 1, 2, 3, 4, 5, 6, 7);
+        // S3 only.
+        #[cfg(feature = "esp32s3")]
+        with_lp_pin!(
+            $gpio, $body, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+            21
+        );
+    };
+    ($gpio:expr, $body:expr, $($n:literal),+) => {
+        match $gpio {
+            $($n => {
+                const PIN: u8 = $n;
+                $body
+            })+
+            _ => unreachable!("the xtask allows only LP pins for 1-Wire on deep-sleep nodes"),
+        }
+    };
+}
 
 /// The coprocessor, and the low-power part of the chip that does the deep
 /// sleep.
@@ -83,13 +108,19 @@ impl Coprocessor {
     /// the coprocessor wakes the chip, or the backup timer does after
     /// 2 × `heartbeat`. Either wake starts the firmware from the top.
     ///
-    /// Takes the 1-Wire buses, so that no HP driver is left on the pins.
+    /// Takes the 1-Wire buses and their power switch, so that no HP driver is
+    /// left on the pins.
     #[allow(
         clippy::large_stack_frames,
         reason = "the block is about 1 KB; it's copied once per wake, on the main stack, \
         which gets all the RAM that is left over"
     )]
-    pub fn start_and_sleep(self, block: &Block, _buses: [OneWireBus; config::ONEWIRE_BUSES]) -> ! {
+    pub fn start_and_sleep(
+        self,
+        block: &Block,
+        _buses: [OneWireBus; config::ONEWIRE_BUSES],
+        _power: OneWirePower,
+    ) -> ! {
         // Stops the coprocessor and clears its RAM, block included.
         let mut core = Core::new(self.core);
         // `load_lp_code!` copies the program to where esp-hal's linker script
@@ -105,7 +136,10 @@ impl Coprocessor {
         // this memory free for the block.
         unsafe { core::ptr::write_volatile(BLOCK as *mut Block, *block) };
         for gpio in config::ONEWIRE_PINS {
-            hand_over(gpio);
+            hand_over_bus(gpio);
+        }
+        if let Some(gpio) = config::ONEWIRE_POWER {
+            hand_over_power(gpio);
         }
 
         // Wakes the chip only when the coprocessor asks: it does that after
@@ -146,10 +180,9 @@ fn code_start() -> usize {
     start as usize
 }
 
-/// Hands GPIO `gpio` to the coprocessor as an open-drain pin that is also
-/// read back. esp-hal wants the LP pin number as a constant, so each LP pin
-/// gets a match arm. On both chips the LP pin number is the GPIO number.
-fn hand_over(gpio: u8) {
+/// Hands the 1-Wire bus on GPIO `gpio` to the coprocessor, as an open-drain
+/// pin that is also read back.
+fn hand_over_bus(gpio: u8) {
     // Open drain and high: the line stays released while the pad changes
     // hands.
     let pin = Output::new(
@@ -157,23 +190,24 @@ fn hand_over(gpio: u8) {
         Level::High,
         OutputConfig::default().with_drive_mode(DriveMode::OpenDrain),
     );
-    macro_rules! lp_pins {
-        ($($n:literal),+) => {
-            match gpio {
-                $($n => {
-                    // The pad keeps its new setup when the token is dropped.
-                    let handed = pin.into_open_drain_lp::<$n>().is_ok();
-                    debug_assert!(handed);
-                })+
-                _ => unreachable!("the xtask allows only LP pins for 1-Wire on deep-sleep nodes"),
-            }
+    // The pad keeps its new setup when the token is dropped.
+    with_lp_pin!(gpio, {
+        let Ok(handed) = pin.into_open_drain_lp::<PIN>() else {
+            unreachable!("on both chips, the LP pin number is the GPIO number")
         };
-    }
-    #[cfg(feature = "esp32c6")]
-    lp_pins!(0, 1, 2, 3, 4, 5, 6, 7);
-    // S3 only.
-    #[cfg(feature = "esp32s3")]
-    lp_pins!(
-        0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21
-    );
+        // esp-hal switches the internal pull-up on. The bus has its own, and
+        // this one would feed the sensors through the data line while their
+        // supply is off.
+        handed.pullup_enable(false);
+    });
+}
+
+/// Hands the switch of the 1-Wire supply on GPIO `gpio` to the coprocessor.
+/// The coprocessor sets the pin's level right after its start.
+fn hand_over_power(gpio: u8) {
+    let pin = super::output(gpio, Level::Low);
+    with_lp_pin!(gpio, {
+        let handed = pin.into_lp::<PIN>().is_ok();
+        debug_assert!(handed);
+    });
 }

@@ -108,6 +108,17 @@ pub fn pin_setup(mask: u32) {
     io().enable_w1tc().write(|w| unsafe { w.bits(mask) });
 }
 
+/// Drives the pin high or low. The level stays while the coprocessor is
+/// halted.
+pub fn pin_drive(mask: u32, high: bool) {
+    if high {
+        io().out_w1ts().write(|w| unsafe { w.bits(mask) });
+    } else {
+        io().out_w1tc().write(|w| unsafe { w.bits(mask) });
+    }
+    io().enable_w1ts().write(|w| unsafe { w.bits(mask) });
+}
+
 pub fn pin_low(mask: u32) {
     io().enable_w1ts().write(|w| unsafe { w.bits(mask) });
 }

@@ -57,7 +57,7 @@ pub const NO_TEMP: i16 = i16::MIN;
 
 /// Marks a block the HP core wrote. Other bytes, like the RAM's content
 /// after power-on, aren't a block.
-const MAGIC: u32 = 0x4C50_5331; // "LPS1"
+const MAGIC: u32 = 0x4C50_5332; // "LPS2"
 
 /// Phases of a poll. Start a conversion on every bus.
 const POLL: u8 = 0;
@@ -65,6 +65,20 @@ const POLL: u8 = 0;
 const READ: u8 = 1;
 /// Sleep `sleep_left_ms` more, then poll.
 const WAIT: u8 = 2;
+
+/// `power_pin` of a board whose sensors always have power.
+const NO_PIN: u8 = 0xFF;
+
+/// The switch of the 1-Wire buses' power supply. On boards without one, both
+/// calls do nothing.
+pub trait Power {
+    /// Switches the supply on, and waits until the sensors are ready
+    /// ([`onewire::POWER_UP_MS`]).
+    fn on(&mut self);
+
+    /// Switches the supply off.
+    fn off(&mut self);
+}
 
 /// The block, with room for `N` sensors. The firmware uses [`Block`]; tests
 /// use smaller ones.
@@ -85,6 +99,8 @@ pub struct Shared<const N: usize> {
     bus_count: u8,
     /// The GPIO of each 1-Wire bus, in `boards.toml` order.
     pins: [u8; MAX_BUSES],
+    /// The GPIO that switches the buses' power (high = on), or [`NO_PIN`].
+    power_pin: u8,
     /// How many sensors the boot search found: the used part of the arrays.
     count: u8,
     /// [`POLL`], [`READ`] or [`WAIT`].
@@ -177,12 +193,13 @@ impl<const N: usize> Shared<N> {
     const FITS: () = assert!(core::mem::size_of::<Self>() <= SIZE);
 
     /// An empty block for a cold boot: no sensors yet, nothing sent yet,
-    /// poll right away. `pins` are the 1-Wire buses' GPIOs.
+    /// poll right away. `pins` are the 1-Wire buses' GPIOs, `power_pin` the
+    /// one that switches their power, if the board has one.
     ///
     /// # Panics
     ///
     /// If there are more than [`MAX_BUSES`] pins.
-    pub fn new(config: Config, pins: &[u8]) -> Self {
+    pub fn new(config: Config, pins: &[u8], power_pin: Option<u8>) -> Self {
         #[allow(clippy::let_unit_value, reason = "evaluates the build-time check")]
         let () = Self::FITS;
         assert!(pins.len() <= MAX_BUSES, "more 1-Wire buses than MAX_BUSES");
@@ -197,6 +214,7 @@ impl<const N: usize> Shared<N> {
             capacity: N as u8,
             bus_count: pins.len() as u8,
             pins: padded,
+            power_pin: power_pin.unwrap_or(NO_PIN),
             count: 0,
             phase: POLL,
             tried: 0,
@@ -236,6 +254,11 @@ impl<const N: usize> Shared<N> {
     /// The GPIO of each 1-Wire bus, in `boards.toml` order.
     pub fn pins(&self) -> &[u8] {
         &self.pins[..usize::from(self.bus_count).min(MAX_BUSES)]
+    }
+
+    /// The GPIO that switches the buses' power, if the board has one.
+    pub fn power_pin(&self) -> Option<u8> {
+        (self.power_pin != NO_PIN).then_some(self.power_pin)
     }
 
     /// Whether the coprocessor woke the HP core to send a packet.
@@ -280,19 +303,32 @@ impl<const N: usize> Shared<N> {
     /// One wake of the coprocessor. Either it starts a conversion on every
     /// bus with sensors and sleeps through it, or it reads the sensors and
     /// decides with the send policy, or it sleeps on until the next poll.
-    /// `buses` are the buses on [`Shared::pins`], in that order.
+    /// `buses` are the buses on [`Shared::pins`], in that order, and `power`
+    /// switches [`Shared::power_pin`]: on only from the start of a conversion
+    /// until the sensors are read.
     /// `max_sleep_ms` is the longest sleep the coprocessor's timer can do at
     /// once.
-    pub fn step<B: Bus>(&mut self, buses: &mut [B], max_sleep_ms: u32) -> Action {
+    pub fn step<B: Bus, P: Power>(
+        &mut self,
+        buses: &mut [B],
+        power: &mut P,
+        max_sleep_ms: u32,
+    ) -> Action {
         if self.phase == READ {
-            return self.read(buses, max_sleep_ms);
+            return self.read(buses, power, max_sleep_ms);
         }
+        // It's off already, unless the HP core was reset in the middle of a
+        // poll: then the pin may still have its old level.
+        power.off();
         if self.phase == WAIT && self.sleep_left_ms > 0 {
             let ms = self.sleep_left_ms.min(max_sleep_ms.max(1));
             self.sleep_left_ms -= ms;
             return self.sleep(ms);
         }
         // POLL, or a WAIT that is over.
+        if self.count > 0 {
+            power.on();
+        }
         for (bus, pin) in buses.iter_mut().enumerate() {
             // An empty bus gets no sensors before the next cold boot.
             if self.buses[..self.count()].contains(&(bus as u8)) {
@@ -305,10 +341,19 @@ impl<const N: usize> Shared<N> {
     }
 
     /// Reads every sensor, then asks the send policy.
-    fn read<B: Bus>(&mut self, buses: &mut [B], max_sleep_ms: u32) -> Action {
+    fn read<B: Bus, P: Power>(
+        &mut self,
+        buses: &mut [B],
+        power: &mut P,
+        max_sleep_ms: u32,
+    ) -> Action {
+        // Behind a switched supply, every poll starts with a power-on, so
+        // every sensor counts as just plugged in: exactly 85 °C may mean that
+        // it didn't convert, and is skipped.
+        let always_powered = self.power_pin().is_none();
         for i in 0..self.count() {
             self.temps[i] = NO_TEMP;
-            let answered = self.answered[i] != 0;
+            let answered = always_powered && self.answered[i] != 0;
             let Some(mut sensor) =
                 Rom::new(self.roms[i]).and_then(|rom| Sensor::resume(rom, answered))
             else {
@@ -322,6 +367,7 @@ impl<const N: usize> Shared<N> {
             }
             self.answered[i] = u8::from(sensor.answered());
         }
+        power.off();
 
         let policy = Policy {
             min_interval_s: self.config.min_interval_s,
@@ -342,7 +388,7 @@ impl<const N: usize> Shared<N> {
                 // there too.
                 self.phase = WAIT;
                 self.sleep_left_ms = self.config.between_polls_ms();
-                self.step(buses, max_sleep_ms)
+                self.step(buses, power, max_sleep_ms)
             }
         }
     }
@@ -374,6 +420,8 @@ impl<const N: usize> Shared<N> {
 mod tests {
     use super::*;
     use ds18b20::fake::{FakeBus, FakeSensor, rom};
+    use std::cell::Cell;
+    use std::rc::Rc;
 
     const A: [u8; 6] = [0x6B, 0x13, 0x9D, 0x07, 0x00, 0x00];
     const B: [u8; 6] = [0x3F, 0xA2, 0x51, 0x0C, 0x00, 0x00];
@@ -382,9 +430,17 @@ mod tests {
     /// The longest sleep of the timer in these tests.
     const MAX_SLEEP: u32 = 100_000;
 
+    /// A board whose sensors always have power.
+    struct AlwaysOn;
+
+    impl Power for AlwaysOn {
+        fn on(&mut self) {}
+        fn off(&mut self) {}
+    }
+
     /// An empty block with two buses, on GPIO 3 and 4.
     fn empty<const N: usize>() -> Shared<N> {
-        Shared::new(CONFIG, &[3, 4])
+        Shared::new(CONFIG, &[3, 4], None)
     }
 
     fn sensor(serial: [u8; 6]) -> Sensor {
@@ -409,6 +465,11 @@ mod tests {
         let block = empty::<4>();
         assert!(block.is_valid());
         assert_eq!(block.pins(), [3, 4]);
+        assert_eq!(block.power_pin(), None);
+        assert_eq!(
+            Shared::<4>::new(CONFIG, &[3, 4], Some(1)).power_pin(),
+            Some(1)
+        );
         assert!(!block.wants_packet());
         assert_eq!(block.count(), 0);
         assert_eq!(block.readings().count(), 0);
@@ -526,7 +587,7 @@ mod tests {
     fn until_wake(block: &mut Shared<4>, buses: &mut [FakeBus], limit: usize) -> Option<u32> {
         let mut slept = 0;
         for _ in 0..limit {
-            match block.step(buses, MAX_SLEEP) {
+            match block.step(buses, &mut AlwaysOn, MAX_SLEEP) {
                 Action::Sleep(ms) => slept += ms,
                 Action::WakeHp => return Some(slept),
             }
@@ -542,8 +603,14 @@ mod tests {
     #[test]
     fn first_poll_sends() {
         let (mut block, mut buses) = cold_boot(344, 480);
-        assert_eq!(block.step(&mut buses, MAX_SLEEP), Action::Sleep(750));
-        assert_eq!(block.step(&mut buses, MAX_SLEEP), Action::WakeHp);
+        assert_eq!(
+            block.step(&mut buses, &mut AlwaysOn, MAX_SLEEP),
+            Action::Sleep(750)
+        );
+        assert_eq!(
+            block.step(&mut buses, &mut AlwaysOn, MAX_SLEEP),
+            Action::WakeHp
+        );
         assert!(block.wants_packet());
         assert_eq!(
             packet(&block),
@@ -559,7 +626,7 @@ mod tests {
             FakeBus::new(vec![FakeSensor::new(rom(B), 0)]),
             FakeBus::new(vec![FakeSensor::new(rom(A), 0)]),
         ];
-        block.step(&mut buses, MAX_SLEEP);
+        block.step(&mut buses, &mut AlwaysOn, MAX_SLEEP);
         // Bus 0 has no sensor of the boot search, so it gets no Convert-T.
         assert!(buses[0].written.is_empty());
         assert_eq!(buses[1].written, [vec![0xCC, 0x44]]);
@@ -601,12 +668,24 @@ mod tests {
         // the change when only 30 s counted since the packet.
         buses[0].sensors[0].temp = 400;
         block.phase = POLL;
-        assert_eq!(block.step(&mut buses, MAX_SLEEP), Action::Sleep(750));
+        assert_eq!(
+            block.step(&mut buses, &mut AlwaysOn, MAX_SLEEP),
+            Action::Sleep(750)
+        );
         block.since_send_ms = 30_000;
-        assert_eq!(block.step(&mut buses, MAX_SLEEP), Action::Sleep(59_250));
+        assert_eq!(
+            block.step(&mut buses, &mut AlwaysOn, MAX_SLEEP),
+            Action::Sleep(59_250)
+        );
         // The next poll sends it.
-        assert_eq!(block.step(&mut buses, MAX_SLEEP), Action::Sleep(750));
-        assert_eq!(block.step(&mut buses, MAX_SLEEP), Action::WakeHp);
+        assert_eq!(
+            block.step(&mut buses, &mut AlwaysOn, MAX_SLEEP),
+            Action::Sleep(750)
+        );
+        assert_eq!(
+            block.step(&mut buses, &mut AlwaysOn, MAX_SLEEP),
+            Action::WakeHp
+        );
     }
 
     #[test]
@@ -625,9 +704,15 @@ mod tests {
         // "answered" flag lives in the block, so it survives the restart
         // after the packet, and the 85 °C is skipped.
         until_wake(&mut block, &mut buses, 1); // the WAIT
-        assert_eq!(block.step(&mut buses, MAX_SLEEP), Action::Sleep(750));
+        assert_eq!(
+            block.step(&mut buses, &mut AlwaysOn, MAX_SLEEP),
+            Action::Sleep(750)
+        );
         buses[1].sensors.push(FakeSensor::new(b.rom, b.temp));
-        assert_eq!(block.step(&mut buses, MAX_SLEEP), Action::Sleep(59_250));
+        assert_eq!(
+            block.step(&mut buses, &mut AlwaysOn, MAX_SLEEP),
+            Action::Sleep(59_250)
+        );
         assert_eq!(block.temps[1], NO_TEMP);
 
         // The next poll converts it: B is back, which is a change.
@@ -649,14 +734,16 @@ mod tests {
 
     #[test]
     fn long_sleeps_are_split() {
-        let mut block = Shared::<4>::new(Config::new(300, 3600, Some(7)), &[3]);
+        let mut block = Shared::<4>::new(Config::new(300, 3600, Some(7)), &[3], None);
         block.push(0, &sensor(A)).unwrap();
         let mut buses = [FakeBus::new(vec![FakeSensor::new(rom(A), 344)])];
-        block.step(&mut buses, MAX_SLEEP);
-        block.step(&mut buses, MAX_SLEEP);
+        block.step(&mut buses, &mut AlwaysOn, MAX_SLEEP);
+        block.step(&mut buses, &mut AlwaysOn, MAX_SLEEP);
         block.sent(true);
         // 300 s between polls: 299.25 s of sleep in 3 parts, then the poll.
-        let sleeps: Vec<_> = (0..5).map(|_| block.step(&mut buses, MAX_SLEEP)).collect();
+        let sleeps: Vec<_> = (0..5)
+            .map(|_| block.step(&mut buses, &mut AlwaysOn, MAX_SLEEP))
+            .collect();
         assert_eq!(
             sleeps,
             [
@@ -671,11 +758,157 @@ mod tests {
 
     #[test]
     fn node_without_sensors_still_sends_its_heartbeat() {
-        let mut block = Shared::<4>::new(CONFIG, &[3]);
+        let mut block = Shared::<4>::new(CONFIG, &[3], None);
         let mut buses = [FakeBus::new(vec![])];
         assert_eq!(until_wake(&mut block, &mut buses, 2), Some(750));
         block.sent(true);
         assert_eq!(until_wake(&mut block, &mut buses, 100), Some(600_000));
         assert_eq!(packet(&block), []);
+    }
+
+    // A switched supply
+
+    /// The switch of the supply, and what it feeds.
+    #[derive(Clone, Default)]
+    struct Supply(Rc<Cell<SupplyState>>);
+
+    #[derive(Clone, Copy, Default)]
+    struct SupplyState {
+        on: bool,
+        /// How often it was switched on.
+        starts: u32,
+    }
+
+    impl Supply {
+        fn is_on(&self) -> bool {
+            self.0.get().on
+        }
+
+        fn starts(&self) -> u32 {
+            self.0.get().starts
+        }
+    }
+
+    impl Power for Supply {
+        fn on(&mut self) {
+            assert!(!self.is_on(), "switched on twice");
+            self.0.set(SupplyState {
+                on: true,
+                starts: self.starts() + 1,
+            });
+        }
+
+        fn off(&mut self) {
+            self.0.set(SupplyState {
+                on: false,
+                ..self.0.get()
+            });
+        }
+    }
+
+    /// A bus behind the supply: its sensors forget their temperature with
+    /// every power-on, and nothing may use it while the supply is off.
+    struct SwitchedBus {
+        bus: FakeBus,
+        supply: Supply,
+        starts: u32,
+    }
+
+    impl Bus for SwitchedBus {
+        fn reset(&mut self) -> bool {
+            assert!(self.supply.is_on(), "the sensors have no power");
+            if self.starts != self.supply.starts() {
+                self.starts = self.supply.starts();
+                for sensor in &mut self.bus.sensors {
+                    *sensor = FakeSensor::new(sensor.rom, sensor.temp);
+                }
+            }
+            self.bus.reset()
+        }
+
+        fn write_bit(&mut self, bit: bool) {
+            self.bus.write_bit(bit);
+        }
+
+        fn read_bit(&mut self) -> bool {
+            self.bus.read_bit()
+        }
+    }
+
+    /// Like [`cold_boot`], with one sensor behind a switched supply.
+    fn switched_boot(temp: i16) -> (Shared<4>, [SwitchedBus; 1], Supply) {
+        let mut block = Shared::new(CONFIG, &[3], Some(1));
+        block.push(0, &sensor(A)).unwrap();
+        let supply = Supply::default();
+        let bus = SwitchedBus {
+            bus: FakeBus::new(vec![FakeSensor::new(rom(A), temp)]),
+            supply: supply.clone(),
+            starts: 0,
+        };
+        (block, [bus], supply)
+    }
+
+    #[test]
+    fn supply_is_on_only_during_a_poll() {
+        let (mut block, mut buses, mut supply) = switched_boot(344);
+        // On through the conversion, off before the HP core wakes.
+        let action = block.step(&mut buses, &mut supply, MAX_SLEEP);
+        assert_eq!((action, supply.is_on()), (Action::Sleep(750), true));
+        let action = block.step(&mut buses, &mut supply, MAX_SLEEP);
+        assert_eq!((action, supply.is_on()), (Action::WakeHp, false));
+        assert_eq!(packet(&block), [(sensor(A).id(), 344)]);
+        block.sent(true);
+
+        // Off through the sleep between polls, on for the next one.
+        let action = block.step(&mut buses, &mut supply, MAX_SLEEP);
+        assert_eq!((action, supply.is_on()), (Action::Sleep(59_250), false));
+        let action = block.step(&mut buses, &mut supply, MAX_SLEEP);
+        assert_eq!((action, supply.is_on()), (Action::Sleep(750), true));
+        let action = block.step(&mut buses, &mut supply, MAX_SLEEP);
+        assert_eq!((action, supply.is_on()), (Action::Sleep(59_250), false));
+        assert_eq!(supply.starts(), 2);
+        assert_eq!(packet(&block), [(sensor(A).id(), 344)]);
+    }
+
+    #[test]
+    fn supply_left_on_by_a_reset_goes_off() {
+        let (mut block, mut buses, mut supply) = switched_boot(344);
+        block.sent(true);
+        supply.on();
+        let action = block.step(&mut buses, &mut supply, MAX_SLEEP);
+        assert_eq!((action, supply.is_on()), (Action::Sleep(59_250), false));
+    }
+
+    #[test]
+    fn power_on_value_never_counts_behind_a_switched_supply() {
+        let (mut block, mut buses, mut supply) = switched_boot(344);
+        for _ in 0..2 {
+            // The supply drops out during the conversion, so the sensor
+            // starts over with 85 °C, however often it answered before.
+            assert_eq!(
+                block.step(&mut buses, &mut supply, MAX_SLEEP),
+                Action::Sleep(750)
+            );
+            supply.off();
+            supply.on();
+            block.step(&mut buses, &mut supply, MAX_SLEEP);
+            assert_eq!(block.temps[0], NO_TEMP);
+            block.phase = POLL;
+        }
+        // The next poll goes well.
+        block.step(&mut buses, &mut supply, MAX_SLEEP);
+        block.step(&mut buses, &mut supply, MAX_SLEEP);
+        assert_eq!(block.temps[0], 344);
+    }
+
+    #[test]
+    fn supply_stays_off_without_sensors() {
+        let mut block = Shared::<4>::new(CONFIG, &[3], Some(1));
+        let mut supply = Supply::default();
+        let mut buses = [FakeBus::new(vec![])];
+        for _ in 0..4 {
+            block.step(&mut buses, &mut supply, MAX_SLEEP);
+        }
+        assert_eq!(supply.starts(), 0);
     }
 }

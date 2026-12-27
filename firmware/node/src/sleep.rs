@@ -31,7 +31,7 @@ use defmt::{error, info, warn};
 use heapless::Vec;
 use lp_shared::Block;
 
-use crate::board::{self, Board, OneWireBus};
+use crate::board::{self, Board, OneWireBus, OneWirePower};
 use crate::radio::Radio;
 use crate::report::Snapshot;
 use crate::sources::ds18b20::{self, Celsius};
@@ -44,6 +44,7 @@ pub async fn task(board: Board) {
     let Board {
         radio,
         mut sources,
+        mut onewire_power,
         coprocessor,
     } = board;
     let mut radio = match Radio::new(radio).await {
@@ -76,7 +77,7 @@ pub async fn task(board: Board) {
             block.sent(ok);
             block
         }
-        None => cold_boot(&mut sources.onewire),
+        None => cold_boot(&mut sources.onewire, &mut onewire_power),
     };
 
     if let Some(radio) = radio
@@ -86,16 +87,19 @@ pub async fn task(board: Board) {
     }
     // Also after an error: floating pins only make it worse.
     board::hold_radio_pins();
-    coprocessor.start_and_sleep(&block, sources.onewire)
+    coprocessor.start_and_sleep(&block, sources.onewire, onewire_power)
 }
 
 /// Searches every bus, and makes the block for the sensors found.
-fn cold_boot(buses: &mut [OneWireBus]) -> Block {
+fn cold_boot(buses: &mut [OneWireBus], power: &mut OneWirePower) -> Block {
     info!("cold boot: searching the 1-Wire buses");
+    power.on();
     let mut found: Vec<ds18b20::Found, { ds18b20::MAX_SENSORS }> = Vec::new();
     for (bus, pin) in buses.iter_mut().enumerate() {
         ds18b20::search(bus, pin, &mut found);
     }
+    // The coprocessor switches it on again for its first poll.
+    power.off();
 
     let block_config = lp_shared::Config::new(
         config::MIN_INTERVAL_S,
@@ -103,7 +107,7 @@ fn cold_boot(buses: &mut [OneWireBus]) -> Block {
         // `ds18b20` has one field with a threshold: `temp`.
         config::DS18B20_THRESHOLDS[0],
     );
-    let mut block = Block::new(block_config, &config::ONEWIRE_PINS);
+    let mut block = Block::new(block_config, &config::ONEWIRE_PINS, config::ONEWIRE_POWER);
     for found in &found {
         // Can't fail: a block has room for as many sensors as a packet, and
         // the search found at most MAX_SENSORS, which fit into a packet.
