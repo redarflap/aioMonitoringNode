@@ -40,7 +40,9 @@
     "AIO_THRESHOLDS_PYROMAT": "5,5,5,5,5,20,0,10,0,100,5,5,5,0",
     "AIO_PIN_CAN_TX": "5",
     "AIO_PIN_CAN_RX": "6",
-    "AIO_THRESHOLDS_HEATMETER": "-,-,100,-,50,50,0",
+    "AIO_THRESHOLDS_HEATMETER": "-,-,100,-,50,50,-,0",
+    "AIO_HEATMETER_IDLE_INTERVAL": "600",
+    "AIO_HEATMETER_LONG_IDLE_INTERVAL": "3600",
     "AIO_PIN_UART_TX": "7"
   },
   // Tests need `std`, so don't build them for the chip.

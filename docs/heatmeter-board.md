@@ -177,5 +177,5 @@ Voltages on the meter connector: pin 3 against pin 2 is 3.1 V. Pin 6 (TX) agains
 
 - Done (2026-12-27): the entry `heatmeter-c6` in `boards.toml`, and the `heatmeter` node switched to it. Not tried on a board yet.
 - Add `sources.battery = {}` to the node only once the battery sits on J3. Before that, J3 is empty and the reading means nothing.
-- Step 7c in `plan.md` (polling less often without flow) only saves the meter's battery. It stays useful while the battery is in the meter, and is no longer needed once the board powers the meter.
+- Polling less often without flow (`idle_interval` and `long_idle_interval` in `nodes.toml`) only saves the meter's battery. Once the board powers the meter, set both to `min_interval`.
 - New values still come every 2 minutes. Getting them every 10 s needs a 15 kΩ resistor on the meter's second connector: left out, since LoRa packets don't go out that often.

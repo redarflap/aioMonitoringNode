@@ -42,8 +42,8 @@ impl Schedule {
         }
     }
 
-    /// Seconds until the next poll, after one that ended at `now_s` with
-    /// `polled`, or with `None` if it failed.
+    /// Seconds from the poll at `now_s` to the next one. It read `polled`, or
+    /// `None` if it failed.
     ///
     /// A failed poll is tried again after `min_s`, so a replugged cable
     /// recovers quickly. The 2 days go on meanwhile: the volume shows

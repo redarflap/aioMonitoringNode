@@ -2,10 +2,12 @@
 //! module slot.
 //!
 //! The meter only answers when asked. The task first sends the setup frames
-//! that an original communication module sends, then every `min_interval`
-//! the poll frame (see `crates/sensostar`). It turns the answer into kind
-//! 5's section, stores it and wakes the report task; the send policy
-//! decides what goes out. No answer or a bad one, twice in a row: it stores
+//! that an original communication module sends, then the poll frame again and
+//! again (see `crates/sensostar`): every `min_interval` while water flows,
+//! less often without, because answering costs the meter's battery
+//! (`sensostar::Schedule`). It turns the answer into kind 5's section,
+//! stores it and wakes the report task; the send policy decides what goes
+//! out. No answer or a bad one, twice in a row: it stores
 //! `Heatmeter::MISSING`, so HA shows unknown values instead of old ones.
 //! After every failed try it sets the meter up again, so a meter reset or a
 //! replugged cable fixes itself.
@@ -15,11 +17,11 @@ use core::cell::Cell;
 use defmt::{info, warn};
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_time::{Duration, Instant, Ticker, Timer, with_deadline};
+use embassy_time::{Duration, Instant, Timer, with_deadline};
 use esp_hal::Async;
 use esp_hal::uart::Uart;
 use proto::Heatmeter;
-use sensostar::Reply;
+use sensostar::{Intervals, Reply, Schedule};
 
 use crate::{config, report};
 
@@ -47,8 +49,8 @@ enum Failure {
     Bad(&'static str),
 }
 
-/// Polls the meter every `min_interval` forever: stores each result in
-/// `LATEST` and wakes the report task.
+/// Polls the meter forever, as often as `sensostar::Schedule` says: stores
+/// each result in `LATEST` and wakes the report task.
 #[embassy_executor::task]
 #[allow(
     clippy::large_stack_frames,
@@ -57,17 +59,29 @@ enum Failure {
 )]
 pub async fn task(mut uart: Uart<'static, Async>) {
     info!(
-        "heatmeter: polling the SensoStar every {} s at {} baud",
+        "heatmeter: polling the SensoStar at {} baud, every {} s with flow, {} s without, {} s after 2 days without",
+        sensostar::BAUD,
         config::MIN_INTERVAL_S,
-        sensostar::BAUD
+        config::HEATMETER_IDLE_INTERVAL_S,
+        config::HEATMETER_LONG_IDLE_INTERVAL_S
     );
     // Whether the setup frames went through since the last failure.
     let mut set_up = false;
     // The first reply goes to the log as hex: it shows which records the
     // meter sends, and makes a test for crates/sensostar.
     let mut first_reply_logged = false;
-    let mut ticker = Ticker::every(Duration::from_secs(config::MIN_INTERVAL_S.into()));
+    let mut schedule = Schedule::new(
+        Intervals {
+            min_s: config::MIN_INTERVAL_S,
+            idle_s: config::HEATMETER_IDLE_INTERVAL_S,
+            long_idle_s: config::HEATMETER_LONG_IDLE_INTERVAL_S,
+        },
+        Instant::now().as_secs(),
+    );
+    // The interval before, so that the log shows only changes.
+    let mut last_interval_s = None;
     loop {
+        let started = Instant::now();
         let mut polled = None;
         for attempt in 1..=TRIES {
             match read(&mut uart, &mut set_up, &mut first_reply_logged).await {
@@ -78,6 +92,11 @@ pub async fn task(mut uart: Uart<'static, Async>) {
                 Err(failure) => warn!("heatmeter: try {} of {}: {}", attempt, TRIES, failure),
             }
             Timer::after_millis(sensostar::GAP_MS).await;
+        }
+        let interval_s = schedule.after_poll(started.as_secs(), polled.as_ref());
+        if last_interval_s != Some(interval_s) {
+            info!("heatmeter: polling every {} s from now on", interval_s);
+            last_interval_s = Some(interval_s);
         }
         let section = match polled {
             Some(meter) => {
@@ -103,7 +122,8 @@ pub async fn task(mut uart: Uart<'static, Async>) {
             }
         };
         store(section);
-        ticker.next().await;
+        // Counted from the poll's start, so its tries don't add up.
+        Timer::at(started + Duration::from_secs(interval_s.into())).await;
     }
 }
 

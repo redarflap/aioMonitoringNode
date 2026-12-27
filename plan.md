@@ -7,30 +7,6 @@ What to build next, simplest first. `ARCHITECTURE.md` has the target design.
 - "Decide first" items need the user's answer before any code.
 - For now only the firmware gets developed; all hardware tests come at the end. A step is checked with host tests and builds, and anything that needs a board goes straight to "Open hardware checks" instead of becoming a sub-step.
 
-## 7c. Poll the heat meter less often without flow
-
-Answering costs the meter's battery, and 2-minute values only matter while the house is heating. The circulation pump runs only on demand, so the node decides from the meter's own readings:
-
-| Situation | Poll every |
-|---|---|
-| Water flowing | `min_interval` (120 s) |
-| No flow | `idle_interval` (600 s) |
-| No flow for 2 days | `long_idle_interval` (3600 s) |
-
-- **Water flowing** means: `flow` is above 0, or `volume` went up since the last good poll. The volume catches a short pump run between two slow polls.
-- **A failed poll:** try again after `min_interval`, so a replugged cable recovers quickly. It doesn't restart the 2 days.
-- **A missing value:** without `flow`, the volume decides, and the other way round. Without both, it counts as a failed poll.
-- **After a restart** the 2 days start again.
-- **Accepted downside:** the start of heating can show up to 10 minutes late, or up to an hour after 2 days without flow. Energy and volume stay correct, because the meter counts them itself.
-- **Expected gain, a rough guess** from the battery lives Engelmann gives for its M-Bus module: 11–12 years when always polling every 2 minutes, about 14 with `idle_interval` (if water flows a quarter of the year), perhaps half a year more with `long_idle_interval`.
-- The DS18B20s and the send policy don't change: sensors are still read every `min_interval`, and packets between two slow polls repeat the meter's last values.
-
-Sub-steps, each with a commit:
-
-1. The choice of the next interval in `crates/sensostar` (`Schedule` in `schedule.rs`; it remembers the last volume and the last flow). **Check:** host tests for all three cases, a volume rise with `flow` at 0, a failed poll, missing values, and a restart. **Done.**
-2. The settings in `nodes.toml`: `sources.heatmeter = { idle_interval = 600, long_idle_interval = 3600 }`. The 2 days stay fixed in the code. Both are required, and the xtask rejects anything but `min_interval ≤ idle_interval ≤ long_idle_interval`. **Check:** xtask tests. **Done.**
-3. `firmware/node/src/sources/heatmeter.rs` waits for the chosen interval instead of its fixed ticker, and logs when it changes. Update `ARCHITECTURE.md`, and "every 2 minutes" in the hardware checks below. **Check:** it builds; add to the hardware checks that the log shows the change to 10 minutes without flow and back to 2 minutes with it.
-
 ## 8. Reflash the legacy nodes
 
 - First, give every board's flash two firmware slots (a partition table for `espflash`, smallest flash 4 MB). Updates over Wi-Fi (step 10) need them, and changing them later means another USB flash of every node.
@@ -72,7 +48,7 @@ A custom ESP32-C6 battery board for a deep-sleep temp station: 3 1-Wire buses, o
 
 ## 9c. New heat meter board
 
-A custom ESP32-C6 board for the `heatmeter` node, inside the meter: external 5 V. The meter keeps its own battery at first; later the board can power it too, with the battery as backup. Status, decisions and what to measure: `docs/heatmeter-board.md`. Step 7c isn't needed once the board powers the meter.
+A custom ESP32-C6 board for the `heatmeter` node, inside the meter: external 5 V. The meter keeps its own battery at first; later the board can power it too, with the battery as backup. Status, decisions and what to measure: `docs/heatmeter-board.md`. Once the board powers the meter, set `idle_interval` and `long_idle_interval` to `min_interval`.
 
 **Check:** the node sends the meter's values, and the meter keeps running with the 5 V unplugged.
 
@@ -150,10 +126,11 @@ Then paste the new `decoder/decode.js` into the Node-RED function node and run `
   - `flow_error` (`H 10`) is on until the meter is mounted: it means air in the pipe. It must go off once the pipe is filled, because the meter counts no energy or volume while it's on.
   - Flags that stay unknown mean the reply has no `FD 17` record.
 - **The DS18B20s,** later on the new board: the log lists both ROM codes with their `sensor_id`, and they appear in HA as `ds18b20 <sensor_id>` under the heatmeter device.
-- **Over a day:** the meter answers every poll (every 2 minutes), and after the first setup the log shows none again.
-  - If the meter stops answering, raise `min_interval`: it runs on its own battery.
+- **How often it polls:** the log shows `polling every 600 s from now on` after the first poll without flow, and `polling every 120 s from now on` once water flows, at the next poll. After 2 days without flow, it's 3600 s.
+- **Over a day:** the meter answers every poll, and after the first setup the log shows none again.
+  - If the meter stops answering, raise `min_interval`, and the two idle intervals if needed: it runs on its own battery.
   - New values come only every 2 minutes, so `min_interval` is 120 s. esphome-sensostar gets them every 10 s with a 15 kΩ resistor between pins 12 and 14 of the meter's second connector (the display then shows a plug). Leave it out: it probably drains the meter's battery faster.
-- **Unplugging:** with the cable unplugged, the values turn unknown within one `min_interval`. Plugged back in, the next try sets the meter up again and the values come back.
+- **Unplugging:** with the cable unplugged, the values turn unknown at the next poll, so without flow after up to 10 minutes, or an hour after 2 days. Plugged back in, the next try sets the meter up again and the values come back within `min_interval` (2 minutes).
 
 ### Deep sleep on dev-c6-sleep and dev-s3-sleep (step 6)
 

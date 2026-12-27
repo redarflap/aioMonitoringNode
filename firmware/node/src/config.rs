@@ -203,6 +203,13 @@ pub const CAN_RX: u8 = parse_u8(env!("AIO_PIN_CAN_RX"));
 pub const PYROMAT_THRESHOLDS: [Option<u32>; Pyromat::THRESHOLDS] =
     parse_list(env!("AIO_THRESHOLDS_PYROMAT"));
 
+/// Seconds between two polls of the heat meter while no water flows; with
+/// flow, it's `MIN_INTERVAL_S`.
+#[cfg(feature = "source-heatmeter")]
+pub const HEATMETER_IDLE_INTERVAL_S: u32 = parse_u32(env!("AIO_HEATMETER_IDLE_INTERVAL"));
+/// The same once no water has flowed for 2 days.
+#[cfg(feature = "source-heatmeter")]
+pub const HEATMETER_LONG_IDLE_INTERVAL_S: u32 = parse_u32(env!("AIO_HEATMETER_LONG_IDLE_INTERVAL"));
 /// One threshold per field of `Heatmeter::FIELDS`, like `BATTERY_THRESHOLDS`.
 #[cfg(feature = "source-heatmeter")]
 pub const HEATMETER_THRESHOLDS: [Option<u32>; Heatmeter::THRESHOLDS] =
