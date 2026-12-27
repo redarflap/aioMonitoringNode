@@ -48,7 +48,7 @@ Decided (user, 2026-12-27): switch the existing nodes to the new boards in `node
 Sub-steps, each with a commit:
 
 1. **Pyromat board,** also the Eder's: one `boards.toml` entry `pyromat-c6` with `can`, `uart` and `onewire` pins (`docs/pyromat-board.md`, `docs/eder-board.md`), and both gateways switched to it. **Check:** both build for the C6; so far the `pyromat` source was only built for the S3. **Done.**
-2. **Heat meter board:** its entry `heatmeter-c6` (`docs/heatmeter-board.md`), and the `heatmeter` node switched to it. Without the `battery` source for now. **Check:** it builds.
+2. **Heat meter board:** its entry `heatmeter-c6` (`docs/heatmeter-board.md`), and the `heatmeter` node switched to it. Without the `battery` source for now. **Check:** it builds. **Done.**
 3. **Switched 1-Wire supply in the config:** `onewire_power = <pin>` in `boards.toml` (high = on), checked by the xtask and passed to the firmware. **Check:** xtask tests.
 4. **Switched 1-Wire supply in the firmware:** the coprocessor switches it on for each poll and off afterwards, the main core for the search at cold boot. While it's off, nothing may feed the sensors through the data lines. A sensor starts every poll at its power-on value of 85 °C, so exactly 85 °C doesn't count. **Check:** host tests in `crates/lp-shared`, and the deep-sleep nodes build.
 5. **Keep the C6's low-power pins alive in deep sleep:** esp-hal powers them down whenever the coprocessor halts, which would cut the sensor supply during the conversion. **Check:** it builds; the rest needs a board.
@@ -106,7 +106,7 @@ Built and committed, but not yet tried on a board. Delete each line once it pass
 
 Before wiring:
 - Check that the meter has "Modul" on the top edge of its front cover. Without it, there's no module connector.
-- The board is the `SensorNodeC6` v1.0 (`c6-dev` in `boards.toml`), with its built-in LoRa. It uses the same two pins as the new heat meter board. Fallback: the old FeatherS3, `board = "feather-s3-meter"` in `nodes.toml`, wired as in `docs/feather-s3-meter-wiring.png`.
+- These steps are for the `SensorNodeC6` v1.0, with its built-in LoRa: set `board = "c6-dev"` for `heatmeter` in `nodes.toml` before flashing it. The entry there, `heatmeter-c6`, is the new board, and it waits for a radio pin (DIO0) that the `SensorNodeC6` doesn't have wired, so every send would fail. Both use the same two pins for the meter. Fallback: the old FeatherS3, `board = "feather-s3-meter"` in `nodes.toml`, wired as in `docs/feather-s3-meter-wiring.png`.
 - **Never connect the meter to the board's "MBUS" plug or to anything around it:** there are 30 V whenever the board has power.
 - Count the connector's pins from [esphome-sensostar's photo](https://github.com/STB3/esphome-sensostar/blob/main/pictures/Sensostar_internal_connector.png): pin 1 is bottom right, pin 2 bottom left. Its schematics number the connector mirrored.
 - The meter's logic level is about 3 V, not inverted: esphome-sensostar's boards supply the meter with 3.0–3.3 V and connect its UART straight to the ESP through 100 Ω. So no level shifter, and never a MAX3232: its RS-232 levels could damage the meter.

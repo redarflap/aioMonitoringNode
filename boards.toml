@@ -47,3 +47,11 @@ lora = { sck = 20, mosi = 19, miso = 18, cs = 21, rst = 22, irq = 23 }
 onewire = [6]                                                          # RJ11 jack J5; the sensors' supply (IO1) is on by default
 uart = { tx = 5, rx = 4 }                                              # from the Eder's receiver parts; TX goes only to J7
 can = { tx = 10, rx = 11 }                                             # to the boiler; not fitted on the Eder's board
+
+[boards.heatmeter-c6] # the new board inside the heat meter; pins from docs/heatmeter-board.md
+chip = "esp32c6"
+radio = "sx127x"                                                       # SX1276
+lora = { sck = 20, mosi = 19, miso = 18, cs = 21, rst = 22, irq = 23 }
+battery = { adc = 0, divider = 2.0 }                                   # the backup battery, empty as long as the battery sits in the meter
+onewire = [3]                                                          # plug J5, always powered
+uart = { tx = 5, rx = 4 }                                              # to the heat meter, through the buffer U5

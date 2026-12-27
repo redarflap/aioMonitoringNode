@@ -75,9 +75,10 @@ min_interval = 30    # s
 sources.pyromat = {}
 
 # The heat meter, a SensoStar U, and two DS18B20s: the node polls the meter (through its
-# module slot) and the sensors every min_interval.
+# module slot) and the sensors every min_interval. Add sources.battery only once the meter's
+# battery sits on the board (docs/heatmeter-board.md, "Moving the battery").
 [nodes.heatmeter]
-board = "c6-dev"
+board = "heatmeter-c6" # the SensorNodeC6 used so far: "c6-dev"
 node_id = 5
 power = "always-on"
 heartbeat = 300      # s
