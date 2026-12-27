@@ -41,13 +41,19 @@ Sub-steps, each with a commit:
 
 ## 8b. Firmware for the new boards
 
-**Next** (user, 2026-12-27): prepare the firmware while the ordered boards are on their way, so each one can be flashed as soon as it's soldered. Host tests and builds only. Expand into sub-steps first:
+**In progress** (user, 2026-12-27): prepare the firmware while the ordered boards are on their way, so each one can be flashed as soon as it's soldered. Host tests and builds only.
 
-1. **Pyromat board,** also the Eder's: one `boards.toml` entry with `can` and `uart` pins (pin table in `docs/pyromat-board.md`, `uart` in `docs/eder-board.md`). The `pyromat` source has only been built for the S3 so far.
-2. **Heat meter board:** its entry (`docs/heatmeter-board.md`), without the `battery` source for now.
-3. **Temp station:** its entry, a deep-sleep node in `nodes.toml`, and the one real firmware change: the coprocessor switches the sensor supply for each poll (`docs/temp-station-board.md`).
+Decided (user, 2026-12-27): switch the existing nodes to the new boards in `nodes.toml` right away. The old boards keep their entries in `boards.toml`, so flashing one of them again only takes changing its node's `board` line back.
 
-Decide first: switch the existing nodes to the new boards right away, or only once each board is soldered.
+Sub-steps, each with a commit:
+
+1. **Pyromat board,** also the Eder's: one `boards.toml` entry `pyromat-c6` with `can`, `uart` and `onewire` pins (`docs/pyromat-board.md`, `docs/eder-board.md`), and both gateways switched to it. **Check:** both build for the C6; so far the `pyromat` source was only built for the S3.
+2. **Heat meter board:** its entry `heatmeter-c6` (`docs/heatmeter-board.md`), and the `heatmeter` node switched to it. Without the `battery` source for now. **Check:** it builds.
+3. **Switched 1-Wire supply in the config:** `onewire_power = <pin>` in `boards.toml` (high = on), checked by the xtask and passed to the firmware. **Check:** xtask tests.
+4. **Switched 1-Wire supply in the firmware:** the coprocessor switches it on for each poll and off afterwards, the main core for the search at cold boot. While it's off, nothing may feed the sensors through the data lines. A sensor starts every poll at its power-on value of 85 °C, so exactly 85 °C doesn't count. **Check:** host tests in `crates/lp-shared`, and the deep-sleep nodes build.
+5. **Keep the C6's low-power pins alive in deep sleep:** esp-hal powers them down whenever the coprocessor halts, which would cut the sensor supply during the conversion. **Check:** it builds; the rest needs a board.
+6. **Temp station:** its entry `temp-station-c6` (`docs/temp-station-board.md`) and a deep-sleep node `temp-station`, with the legacy feather-s3's intervals. **Check:** it builds, and `schemas.json` has the node.
+7. **Stop at a low battery** (`docs/temp-station-board.md`, "Firmware needed"): below 3.2 V, the node sends one last packet and stops polling, until the cell is charged again. **Check:** xtask tests, and it builds.
 
 **Check:** `cargo xtask check` passes, and every node builds for its new board.
 
