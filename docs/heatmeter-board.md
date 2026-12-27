@@ -4,7 +4,7 @@ A new board for the `heatmeter` node: one small board **inside** the Engelmann S
 
 ## Status (2026-12-25)
 
-The schematic is drawn, the parts are placed, and the printed fit test passed. The board is routed (see "Routing"). A last check before ordering found no errors in circuit or layout, only mirrored text on the back, which is fixed (see "Last check"). On 2026-12-25 the user approved the routing by asking for the Gerber files, which are exported and checked (see "Gerber files" in `pyromat-board.md`). The order list for all three boards is done (`order-list.md`). Next: check the leftovers, then order. Nothing is ordered yet.
+The schematic is drawn, the parts are placed, and the printed fit test passed. The board is routed (see "Routing"). A last check before ordering found no errors in circuit or layout, only mirrored text on the back, which is fixed (see "Last check"). On 2026-12-25 the user approved the routing by asking for the Gerber files, which are exported and checked (see "Gerber files" in `pyromat-board.md`). The order list for all three boards is done (`order-list.md`). Boards and parts were ordered on 2026-12-27 (`order-list.md`). Next: solder and test the first board.
 
 - **Where to work:** the local EasyEDA Pro project `Documents\EasyEDA-Pro\projects\Heatmeter Node`. Scripts and pictures (`page1.png`, `page2.png`) in `Documents\EasyEDA-Pro\Heatmeter Node scripts\schematic`: `gen.py` holds the layout and a separate list of all nets, `draw.sh` draws it, `check.sh` checks it. In `pcb` next to it: `layout.py` holds the outline and all positions, `open.sh`, `run.sh` and `shut.sh` open the project, write the placement with checks, and close it. Pictures there: `placement.png`, and `overlay.png` (the board over the user's photo). Backups: `Documents\EasyEDA-Pro-backup-2026-12-22` (before the first write) and `Documents\EasyEDA-Pro\Heatmeter Node backup before text fix 2026-12-23`.
 - **Fit test, passed on 2026-12-23:** the user printed the board and the spacer and put them into the meter. They fit easily, with free space underneath, and the lid closes. Files: `Documents\EasyEDA-Pro\Heatmeter Node scripts\fit-test` have the board with its tall parts and the spacer, as STEP (opens in Fusion 360) and STL. `model.py` makes them from `layout.py`.
@@ -140,7 +140,7 @@ Made by an own small router, `pcb\router.mjs`, because the editor's autorouter d
 - **Vias:** 184 at 0.3 / 0.6 mm, plus the 9 at the ESP32's ground pad. No other via sits in a pad.
 - **Labels:** R2 and R15 have theirs between their own pads, so the part covers it once soldered. The radio, J2 and C11 to C13 on the bottom have none, nor do U3 and J1. The pins of J1 and J5 are listed on the bottom.
 - **Pictures** in `pcb`: `routing-top.png`, `routing-inner1.png`, `routing-inner2.png` and `routing-bottom.png`.
-- **For the order:** 1.2 mm thick, 4 layers with the 7628 stackup, vias covered by solder mask ("tented").
+- **For the order:** 1.2 mm thick, 4 layers with the 7628 stackup, vias "plugged" (nothing has to flow through them here).
 
 ## Last check (2026-12-23)
 

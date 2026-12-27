@@ -39,6 +39,18 @@ Sub-steps, each with a commit:
 
 **Check:** every node shows up in HA, and `reserved_node_ids` is empty.
 
+## 8b. Firmware for the new boards
+
+**Next** (user, 2026-12-27): prepare the firmware while the ordered boards are on their way, so each one can be flashed as soon as it's soldered. Host tests and builds only. Expand into sub-steps first:
+
+1. **Pyromat board,** also the Eder's: one `boards.toml` entry with `can` and `uart` pins (pin table in `docs/pyromat-board.md`, `uart` in `docs/eder-board.md`). The `pyromat` source has only been built for the S3 so far.
+2. **Heat meter board:** its entry (`docs/heatmeter-board.md`), without the `battery` source for now.
+3. **Temp station:** its entry, a deep-sleep node in `nodes.toml`, and the one real firmware change: the coprocessor switches the sensor supply for each poll (`docs/temp-station-board.md`).
+
+Decide first: switch the existing nodes to the new boards right away, or only once each board is soldered.
+
+**Check:** `cargo xtask check` passes, and every node builds for its new board.
+
 ## 9. New Pyromat board
 
 A custom ESP32-C6 board to replace the S3 one in `pyromat-gateway`. Status, decisions and measurements: `docs/pyromat-board.md`. What to order for all new boards: `docs/order-list.md`. What each group of parts does and what to check, for all new boards: `docs/board-guide/README.md`. Start only when the user says so. Ideas for later boards: `docs/next-board.md`.

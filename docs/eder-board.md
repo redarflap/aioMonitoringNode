@@ -4,7 +4,7 @@ A new board for the `eder-gateway` node, inside the Eder MultiControl ("Expansio
 
 ## Status (2026-12-27)
 
-The user likes the spare Pyromat board, so no new board gets designed: it fits (user, 2026-12-27). The Eder has the older key panel. The receiver goes onto the Pyromat board itself instead of an adapter on J7 (agreed on 2026-12-24) and is drawn, routed and checked there since 2026-12-25, see "Receiver for the Eder" in `pyromat-board.md`. The supply is measured: 11.2 V. Nothing blocks the order any more. Nothing is ordered yet.
+The user likes the spare Pyromat board, so no new board gets designed: it fits (user, 2026-12-27). The Eder has the older key panel. The receiver goes onto the Pyromat board itself instead of an adapter on J7 (agreed on 2026-12-24) and is drawn, routed and checked there since 2026-12-25, see "Receiver for the Eder" in `pyromat-board.md`. The supply is measured: 11.2 V. Nothing blocks the order any more. Ordered on 2026-12-27 with the other boards.
 
 ## The Eder's RS-232 port
 
@@ -118,7 +118,7 @@ The `eder` source is done. The Pyromat board's `boards.toml` entry gets `uart = 
 
 ### To order besides one more set of Pyromat parts
 
-At LCSC, stock checked on 2026-12-24. All cheap, and probably left over in part.
+At LCSC, stock checked on 2026-12-24. All cheap, and none of them was in the old order.
 
 | Part | LCSC | Package | Stock | Pack |
 |---|---|---|---|---|

@@ -19,12 +19,12 @@ Why things were decided this way is in the longer files: [pyromat-board.md](../p
 
 The circuits and layouts are checked. These points need your hands or eyes:
 
-- [ ] **Leftovers:** count them, ESP32 and radio modules first ([order-list.md](../order-list.md), part 1).
+- [x] **Leftovers:** enough of everything, checked on 2026-12-27 ([order-list.md](../order-list.md), part 1).
 - [x] **Boiler plug:** measured on 2026-12-27, matches the board and the boiler's manual ([pyromat-board.md](../pyromat-board.md), "Measured").
 - [ ] **Radio for the heat meter board:** at most 3 mm high. Yours measured 2 mm.
 - [ ] **18650 cell:** a normal Li-ion cell (full at 4.2 V, not LiFePO4), 65 mm long, without its own protection circuit.
 - [ ] **RJ11 cables:** straight ones, not crossed. Test: hold both plugs side by side, clips facing the same way. The left contact of one must beep to the left contact of the other.
-- [ ] **JLCPCB form:** 4 layers, 1.6 mm, but **1.2 mm for the heat meter board** ([order-list.md](../order-list.md), part 3).
+- [x] **JLCPCB form** (ordered on 2026-12-27): 4 layers, 1.6 mm, but **1.2 mm for the heat meter board** ([order-list.md](../order-list.md), part 3).
 
 The Eder is checked too (2026-12-27): the board fits, and its plug supplies 11.2 V.
 

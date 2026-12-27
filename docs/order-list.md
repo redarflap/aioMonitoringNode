@@ -1,45 +1,48 @@
 # Order list
 
-Parts for **one of each new board** (Pyromat, temp station, heat meter), plus one set for the Eder gateway, which is a second Pyromat board. Counted from the finished board files on 2026-12-25, without the parts that stay unfitted. LCSC stock and prices are from the same day.
+Parts for **one of each new board** (Pyromat, temp station, heat meter), plus one set for the Eder gateway, which is a second Pyromat board. Counted from the finished board files on 2026-12-25, without the parts that stay unfitted. LCSC stock and prices are from 2026-12-27.
 
-1. Go through the leftovers (part 1) and add whatever is missing to the order.
-2. Order parts and circuit boards (parts 2 and 3).
-3. Get the rest elsewhere (part 4).
+**Status (2026-12-27):** parts and boards are ordered and paid, combined into one parcel from LCSC. Still open: the things from part 4.
 
-## 1. Leftovers to check
+1. Leftovers (part 1): done, enough of everything.
+2. Parts and circuit boards (parts 2 and 3): ordered.
+3. **Next:** get the rest elsewhere (part 4).
 
-You need the number in **Total**; a few spares are good. Look for the ESP32 and radio modules first: they're the only ones that are hard to buy.
+## 1. Leftovers: enough of everything
 
-| ☐ | Part | Pyromat | Temp | Heat | Eder | Total | If missing: LCSC number, smallest pack |
+Nothing to order here. Counted on 2026-12-27: the old LCSC order (`old_lcsc-order.csv`) minus the parts on the one `SensorNodeC6` board built from it, taken from its board file. Parts lost or broken while soldering aren't counted, but every value has spares.
+
+**Not in that order, but enough there** (user, 2026-12-27): 4 ESP32-C6-WROOM-1U, 4 SX1276 radio modules, 4 antennas for 868 MHz with IPEX plug, and 4 for 2.4 GHz (optional, only for the later debug mode over Wi-Fi).
+
+**From the old order:**
+
+| Part | LCSC | Pyromat | Temp | Heat | Eder | Total | Left |
 |---|---|---|---|---|---|---|---|
-| ☐ | ESP32-C6-WROOM-1U | 1 | 1 | 1 | 1 | **4** | not at LCSC; DigiKey has the N4 and N8 |
-| ☐ | Radio module SX1276 | 1 | 1 | 1 | 1 | **4** | C718834, $8.00 each |
-| ☐ | IPEX antenna socket | 1 | 1 | 1 | 1 | **4** | C411563, 10 for $0.68 |
-| ☐ | USB-C socket | 1 | 1 | – | 1 | **3** | C393939, 10 for $0.63 |
-| ☐ | RJ11 jack | 1 | 3 | – | 1 | **5** | C189737, 5 for $0.85 |
-| ☐ | Green LED, 0603 | – | 1 | – | – | **1** | C125102, 20 for $0.42 |
-| ☐ | 1 kΩ | – | 2 | 2 | – | **4** | C17513, 100 for $0.28 |
-| ☐ | 2.2 kΩ | 1 | 3 | 1 | 1 | **6** | C17520, 100 for $0.35 |
-| ☐ | 2.7 kΩ | – | 1 | – | – | **1** | C17530, 100 for $0.54 |
-| ☐ | 5.1 kΩ | 2 | 2 | – | 2 | **6** | C27834, 100 for $0.27 |
-| ☐ | 18 kΩ | 1 | – | – | 1 | **2** | C17506, 100 for $0.28 |
-| ☐ | 100 kΩ | 3 | 3 | 2 | 3 | **11** | C149504, 100 for $0.35 |
-| ☐ | 100 nF, 50 V | 6 | 5 | 5 | 5 | **21** | C1711, 20 for $0.17 |
-| ☐ | 1 µF | 6 | 6 | 4 | 6 | **22** | C28323, 10 for $0.18 |
-| ☐ | 10 µF | 4 | 6 | 3 | 4 | **17** | **C15850**, 20 for $0.44 (the usual C2932476 is sold out) |
-| ☐ | 22 µF, 0805 | 1 | 1 | 1 | 1 | **4** | C296720, 2 for $0.15 |
-| ☐ | 868 MHz antenna with IPEX plug | 1 | 1 | 1 | 1 | **4** | any that fits inside the case |
-| ☐ | 2.4 GHz antenna, optional | 1 | 1 | 1 | 1 | **4** | only for the later debug mode over Wi-Fi |
-| ☐ | 2-pin JST PH connector, side entry (J3) | – | – | 1 | – | **1** | C173752, 20 for $0.80. Only for moving the meter's battery later |
+| IPEX antenna socket | C411563 | 1 | 1 | 1 | 1 | **4** | 9 |
+| USB-C socket | C393939 | 1 | 1 | – | 1 | **3** | 9 |
+| RJ11 jack | C189737 | 1 | 3 | – | 1 | **5** | 37 |
+| Green LED, 0603 | C125102 | – | 1 | – | – | **1** | 49 |
+| 1 kΩ | C17513 | – | 2 | 2 | – | **4** | 99 |
+| 2.2 kΩ | C17520 | 1 | 3 | 1 | 1 | **6** | 97 |
+| 2.7 kΩ | C17530 | – | 1 | – | – | **1** | 99 |
+| 5.1 kΩ | C27834 | 2 | 2 | – | 2 | **6** | 98 |
+| 18 kΩ | C17506 | 1 | – | – | 1 | **2** | 99 |
+| 100 kΩ | C149504 | 3 | 3 | 2 | 3 | **11** | 92 |
+| 100 nF, 50 V | C1711 | 6 | 5 | 5 | 5 | **21** | 49 |
+| 1 µF | C28323 | 6 | 6 | 4 | 6 | **22** | 45 |
+| 10 µF | C2932476 | 4 | 6 | 3 | 4 | **17** | 26 |
+| 22 µF, 0805 | C296720 | 1 | 1 | 1 | 1 | **4** | 9 |
+| 2-pin JST PH connector, side entry (J3) | C157932 | – | – | 1 | – | **1** | 4 |
 
 - Resistors and capacitors are 0805 unless noted.
-- **10 µF:** the count includes C19 (Pyromat, Eder) and C17 (temp station). The schematics say 1 µF there, but solder 10 µF.
+- **10 µF** has the fewest spares, and LCSC is sold out of it. The replacement is C15850, 20 for $0.44. The count includes C19 (Pyromat, Eder) and C17 (temp station). The schematics say 1 µF there, but solder 10 µF.
+- **J3** is only for moving the meter's battery later. The left-over S2B-PH-K-S-GW is the same connector as the planned S2B-PH-K-S (C173752), from the same datasheet.
 - **Radio for the heat meter:** at most 3 mm high, or it touches the meter. Yours measured 2 mm.
-- **Daisy-chain boards** for the temp station's sensors, if you build 3: 9 more RJ11 jacks, 3 more 10 µF and 3 more 100 Ω.
+- **Daisy-chain boards** for the temp station's sensors, if you build 3: 9 more RJ11 jacks and 3 more 10 µF, both still covered, and 3 more 100 Ω from part 2.
 
 ## 2. Parts to order at LCSC
 
-About $30 before shipping and VAT. To fill the cart at once, upload `lcsc-order.csv` (next to this file) to LCSC's BOM tool, then add what part 1 was missing.
+About $31 before shipping and VAT. On 2026-12-27 everything was in stock. To fill the cart at once, upload `lcsc-order.csv` (next to this file) to LCSC's BOM tool.
 
 | Part | LCSC | Pyromat | Temp | Heat | Eder | Total | Order | Price |
 |---|---|---|---|---|---|---|---|---|
@@ -48,7 +51,7 @@ About $30 before shipping and VAT. To fill the cart at once, upload `lcsc-order.
 | Power switch LM66200DRLR (you have 1 more) | C3235556 | 1 | 1 | – | 1 | **3** | 5 | $1.91 |
 | LED WS2812B-2020-V6 | C52917434 | 1 | 1 | 1 | 1 | **4** | 10 | $0.92 |
 | Button TS-1187A-B-A-B | C318884 | 2 | 2 | 1 | 2 | **7** | 20 | $0.40 |
-| USB protection USBLC6-2SC6 | C7519 | 1 | 1 | 1 | 1 | **4** | 5 | $0.82 |
+| USB protection USBLC6-2SC6 | C7519 | 1 | 1 | 1 | 1 | **4** | 5 | $0.84 |
 | ESD diode SD05 | C502527 | 2 | 4 | 2 | 2 | **10** | 20 | $0.65 |
 | 22 µF, 25 V, 1206 | C6119968 | 2 | 1 | – | 2 | **5** | 10 | $0.57 |
 | 10 kΩ | C17414 | 3 | 3 | 3 | 4 | **13** | 100 | $0.32 |
@@ -64,7 +67,7 @@ About $30 before shipping and VAT. To fill the cart at once, upload `lcsc-order.
 | Fuse 0.2 A, SMD1210-020-60 | C47753339 | 1 | – | – | 1 | **2** | 10 | $0.44 |
 | Surge diode SMAJ33A | C86820 | 1 | – | – | 1 | **2** | 10 | $0.57 |
 | D-Sub 9 socket | C75749 | 1 | – | – | 1 | **2** | 2 | $0.81 |
-| CAN transceiver TCAN3413DR | C22433320 | 1 | – | – | – | **1** | 2 | $2.28 |
+| CAN transceiver TCAN3413DR | C22433320 | 1 | – | – | – | **1** | 2 | $3.28 |
 | CAN protection NUP2105LT1G | C14486 | 1 | – | – | – | **1** | 10 | $0.70 |
 | 0 Ω | C17477 | 1 | – | – | – | **1** | 100 | $0.23 |
 | **Eder receiver** | | | | | | | | |
@@ -87,7 +90,7 @@ About $30 before shipping and VAT. To fill the cart at once, upload `lcsc-order.
 | 56 kΩ | C17756 | – | – | 1 | – | **1** | 100 | $0.30 |
 
 - **Order** is the smallest pack that covers all four boards. The converter, CAN transceiver and charger are sold singly, so one spare each is included. The LED is two packs, because it's easily overheated when soldering.
-- **Order soon:** the CAN transceiver fell from 1,093 to 665 in two days, the converter from 3,807 to 2,073. The buffer is down to 285.
+- **Order now:** from 2026-12-25 to 2026-12-27, the converter fell from 2,073 to 476, the CAN transceiver from 665 to 442, and the buffer from 285 to 175.
 - **Without the Eder:** leave out its four receiver parts. That saves only about $2, so it's not worth a second order later.
 - **Only one temp station is counted.** Each more takes one more holder and charger, and its share of the leftovers.
 
@@ -104,14 +107,20 @@ Upload each ZIP from `Documents\EasyEDA-Pro\Gerber 2026-12-25` as it is. Smalles
 For every board:
 
 - ☐ Thickness and stackup ("Specify Stackup") as in the table. The files don't contain them.
-- ☐ Vias covered by solder mask ("tented"), not plugged or filled.
+- ☐ Via covering: "Plugged". The form no longer offers "Tented" and upgrades it for free (2026-12-27). Not "Untented", not epoxy or copper filled.
+- ☐ Pyromat and temp station only, as order remark: `Please plug only the 0.3 mm vias. Leave the nine 0.4 mm vias open, without ink: solder must flow through them.`
 - ☐ The preview shows 4 copper layers and the right size.
 - ☐ Everything else stays at the default. No assembly, no stencil.
 
 **Ship everything together:**
 
-- Parcels to the EU worth up to €150 cost [€3 duty per kind of goods](https://trade.ec.europa.eu/access-to-markets/en/news/eu-applies-eu3-customs-duty-item-low-value-e-commerce-consignments) since July 2026, on top of VAT. So one complete order is cheaper than two.
-- LCSC can [add the JLCPCB boards to its parcel](https://www.lcsc.com/faqs/notice/combine-lcsc-jlcpcb-orders). For that, order the boards first, with LCSC's Hong Kong warehouse as the shipping address, then pick them at LCSC's checkout. Same account and currency for both. Read that page before paying: the address can't be changed afterwards.
+- Parcels to the EU worth up to €150 cost [€3 duty per kind of goods](https://trade.ec.europa.eu/access-to-markets/en/news/eu-applies-eu3-customs-duty-item-low-value-e-commerce-consignments) since July 2026, plus a [€2 handling fee](https://www.lcsc.com/help-center/notice/eu-union-handling-fee) per kind since November 2026, plus VAT. LCSC counts its top categories. The LCSC order has 8 of them, so €40 (its checkout shows €24 duty + €16 handling fee, no VAT); the boards should add one more. So one complete order is cheaper than two.
+- **Shipping method:** one that already includes the tax. With DHL, UPS, FedEx or Singapore Post, the same charges come at delivery, and DHL, UPS and FedEx add [about €15](https://jlcpcb.com/help/article/eu-customs-reform-faq) for collecting them.
+- LCSC can [add the JLCPCB boards to its parcel](https://www.lcsc.com/faqs/notice/combine-lcsc-jlcpcb-orders):
+  1. At JLCPCB, put all three boards into **one** order (LCSC can't combine several), with LCSC's Hong Kong warehouse from that page as the shipping address. It can't be changed afterwards.
+  2. **Pay it.** LCSC only shows JLCPCB orders that are paid and not packed yet.
+  3. At LCSC's checkout, tick the order in the table "Combine Orders", between the address and the shipping method. Same account for both, and the home address here. The same currency too (JLCPCB takes euros, 2026-12-27), and the same customer ID.
+  4. Not in the table? Wait and try again: on 2026-12-27 it took a while to show up. If it stays missing, write to support@lcsc.com with both order numbers.
 
 ## 4. Not from LCSC
 

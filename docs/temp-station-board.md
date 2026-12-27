@@ -4,7 +4,7 @@ A new battery board for a temp-station node: 3 1-Wire buses with DS18B20s, deep 
 
 ## Status (2026-12-25)
 
-The schematic is done, all parts are placed on a 92 × 33 mm board (see "Placement"), and the board is routed (2026-12-21, see "Routing"). On 2026-12-22 a sanity check of parts and schematic found one fault, in the reverse-polarity protection. It's fixed with Q3 and R22, on the board too. A second check, of placement and routing, added C18, C19 and a no-copper area at the cell's minus pin (see "Sanity check"). On 2026-12-23 a last check before ordering found no errors in circuit or layout, only mirrored text on the back, which is fixed (see "Last check"). On 2026-12-25 the user approved the routing by asking for the Gerber files, which are exported and checked (see "Gerber files" in `pyromat-board.md`). The order list for all three boards is done (`order-list.md`). Next: check the leftovers, then order. Nothing is ordered yet.
+The schematic is done, all parts are placed on a 92 × 33 mm board (see "Placement"), and the board is routed (2026-12-21, see "Routing"). On 2026-12-22 a sanity check of parts and schematic found one fault, in the reverse-polarity protection. It's fixed with Q3 and R22, on the board too. A second check, of placement and routing, added C18, C19 and a no-copper area at the cell's minus pin (see "Sanity check"). On 2026-12-23 a last check before ordering found no errors in circuit or layout, only mirrored text on the back, which is fixed (see "Last check"). On 2026-12-25 the user approved the routing by asking for the Gerber files, which are exported and checked (see "Gerber files" in `pyromat-board.md`). The order list for all three boards is done (`order-list.md`). Boards and parts were ordered on 2026-12-27 (`order-list.md`). Next: solder and test the first board.
 
 - **Tool and scripts:** EasyEDA Pro with its command line client, as for the Pyromat board. Scripts and pictures in `Documents\EasyEDA-Pro\Temp Node scripts`: `schematic`, and `pcb` for placement and routing. `pcb\open.sh` opens the project in a hidden window, `run.sh` writes the placement, `reroute.sh` the routing (always after `run.sh`), `shut.sh` closes it.
 - **Where to work:** the local project `Documents\EasyEDA-Pro\projects\Temp Node`. Backups: `Documents\EasyEDA-Pro-backup-2026-12-21` (before the first write), `Documents\EasyEDA-Pro\Temp Node backup before placement 2026-12-21` `… before routing 2026-12-21` `Temp Node backup before reverse-cell fix 2026-12-22` `… before input caps 2026-12-22` and `… before text fix 2026-12-23` (project and scripts each).
@@ -172,7 +172,7 @@ All routes are made by hand in `pcb\manual.py`, without the autorouter: it doesn
 - **Cell pins, plus and minus:** no GND copper within about 1 mm of them on any layer, because the holder's metal contacts lie right below. GND touching the minus contact would bypass the battery protection. Q2's three GND vias stand just outside that area.
 - **Labels:** D4, R11, R13, C6, C9 and U4 print over a (covered) via: there was no better spot.
 - **Pictures** in `pcb`: `routing-top.png`, `routing-inner1.png`, `routing-inner2.png` and `routing-bottom.png` from the editor; `m-top.png`, `m-in2.png` and `m-bottom.png` drawn by script, with one colour per supply.
-- **For the order,** as on the Pyromat board: vias covered by solder mask ("tented"), and stackup JLC04161H-7628.
+- **For the order,** as on the Pyromat board: vias "plugged" except the nine under the ESP32 (`order-list.md`, part 3), and stackup JLC04161H-7628.
 
 ## Sanity check (2026-12-22)
 
