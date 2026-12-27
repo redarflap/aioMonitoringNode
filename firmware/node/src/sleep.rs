@@ -10,8 +10,8 @@
 //!   timer. Search the 1-Wire buses and make a fresh block. The
 //!   coprocessor's first poll then asks for the first packet.
 //!
-//! Both end the same way: put the radio to sleep, restart the coprocessor
-//! with the block, deep-sleep.
+//! Both end the same way: put the radio to sleep, hold its pins, restart the
+//! coprocessor with the block, deep-sleep.
 
 // For the whole module, because the task macro's wrapper function, which
 // takes the `Board`, can't get an attribute of its own.
@@ -31,7 +31,7 @@ use defmt::{error, info, warn};
 use heapless::Vec;
 use lp_shared::Block;
 
-use crate::board::{Board, OneWireBus};
+use crate::board::{self, Board, OneWireBus};
 use crate::radio::Radio;
 use crate::report::Snapshot;
 use crate::sources::ds18b20::{self, Celsius};
@@ -84,6 +84,8 @@ pub async fn task(board: Board) {
     {
         error!("radio didn't go to sleep: {}", e);
     }
+    // Also after an error: floating pins only make it worse.
+    board::hold_radio_pins();
     coprocessor.start_and_sleep(&block, sources.onewire)
 }
 

@@ -184,12 +184,37 @@ fn heatmeter_uart(
 fn pin(gpio: u8) -> AnyPin<'static> {
     // SAFETY: `steal` is unsafe because two drivers could end up using the same
     // pin. The xtask has checked that boards.toml uses no GPIO twice, and `init`
-    // runs only once, because it takes the peripherals.
+    // runs only once, because it takes the peripherals. `hold_radio_pins` takes
+    // the radio's pins a second time, when nothing uses the radio any more.
     unsafe { AnyPin::steal(gpio) }
 }
 
 fn output(gpio: u8, level: Level) -> Output<'static> {
     Output::new(pin(gpio), level, OutputConfig::default())
+}
+
+/// Freezes the lines to the radio at their resting levels, just before the
+/// deep sleep. The chip stops driving its pins then, but the radio stays
+/// powered: a floating input can draw extra current, and a falling CS would
+/// wake an SX126x. The next start releases each pin when it sets it up again.
+///
+/// Call it only when the radio is asleep and nothing uses it any more: it
+/// takes the pins away from the radio's drivers.
+///
+/// S3 only: works for GPIO 0-21. Higher pins would need esp-hal's hold for
+/// digital pads checked first.
+#[cfg(feature = "deep-sleep")]
+pub fn hold_radio_pins() {
+    for (gpio, level) in [
+        // CS first, so the radio ignores the other lines from then on.
+        (config::LORA_CS, Level::High),
+        (config::LORA_SCK, Level::Low),
+        (config::LORA_MOSI, Level::Low),
+        // Low would reset the radio.
+        (config::LORA_RST, Level::High),
+    ] {
+        output(gpio, level).set_pad_hold(true);
+    }
 }
 
 fn input(gpio: u8) -> Input<'static> {

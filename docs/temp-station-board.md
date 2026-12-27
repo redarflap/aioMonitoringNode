@@ -211,7 +211,6 @@ Everything once more before ordering, on the finished board file and on exported
 
 - A `boards.toml` entry, and a temp-station node in `nodes.toml` (`power = "deep-sleep"`, `ds18b20` with `max_per_bus = 2`, `battery`).
 - **Stop at a low battery:** below about 3.2 V at the cell, stop polling and sending. The 3.3 V then sags towards 3.0 V, the minimum of the ESP32 and the DS18B20s, and the DW01A cuts off only at 2.5 V: in between, the node could reset over and over.
-- **Radio pins in deep sleep:** nothing holds SCK, MOSI and RST yet. If they float, the radio may draw extra current. Look here first if the board sleeps at well above 16 µA.
 - **Switched sensor supply:** a pin in `boards.toml`, passed to the coprocessor in the `lp-shared` block. The main core switches it on for the search at cold boot, the coprocessor for each poll; a few ms after switching on, the sensors are ready. While it's off, no pin on it may be driven high: the 1-Wire pins stay released (open drain), like TX and DE on J6 and J7.
 
 ## Test the first board (later, under "Open hardware checks")

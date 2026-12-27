@@ -138,7 +138,7 @@ First set the real 1-Wire pins of the board in `boards.toml` (GPIO 0–7 on the 
 - A sensor found at boot but never in a packet means the coprocessor's 1-Wire reads fail: tune `WRITE_1_LOW_US`, `READ_LOW_US` and `READ_SAMPLE_US` in `firmware/lp-tempsense/src/c6.rs` or `s3.rs`. The delays assume a 17.5 MHz coprocessor clock.
 - S3: packets come every `min_interval` when temperatures change, not every few ms or never. That shows the ULP sets its own timer period, which no ESP-IDF API does. If it doesn't, keep a fixed short period from the HP core and count wakes on the ULP instead.
 - Pressing reset while the node sleeps gives a cold boot and a packet within about a second.
-- The sleep current is low (tens of µA, plus the board's regulator and LEDs). If not: check the log for `radio didn't go to sleep`; an SX126x also wakes when its NSS pin floats low, so hold the LoRa CS pin high during deep sleep.
+- The sleep current is low (tens of µA, plus the board's regulator and LEDs). If not: check the log for `radio didn't go to sleep`; then measure whether CS and RST stay at 3.3 V and SCK and MOSI at 0 V during the sleep (`hold_radio_pins` freezes them).
 
 ### `eder` side by side with the legacy gateway (step 5)
 
